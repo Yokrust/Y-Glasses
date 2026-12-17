@@ -3,6 +3,8 @@ package dev.yglasses.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Máquina de estados del asistente: une conexión, cámara, micrófono y voz, y publica un [HudState].
  *
  * Ciclo normal: IDLE --tap--> LISTENING --tap--> THINKING --answer--> ANSWER --tap--> LISTENING…
+ * Con [endpointer], LISTENING también termina sola cuando el usuario deja de hablar.
  * Deslizar hacia abajo ([cancel]) vuelve a IDLE desde cualquier fase.
  *
  * **Hilos:** [scope] debe ser de un solo hilo (en Android, `lifecycleScope` / `Dispatchers.Main`).
@@ -28,6 +31,8 @@ class AssistantController(
     private val speaker: Speaker,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Detector de fin de voz por pregunta; null = solo se envía con un segundo tap. */
+    private val endpointer: ((sampleRate: Int) -> SpeechEndpointer)? = { SpeechEndpointer(it) },
 ) : Assistant {
 
     private val _state = MutableStateFlow(HudState(phase = Phase.OFFLINE, status = "sin conexión"))
@@ -109,8 +114,23 @@ class AssistantController(
         }
         _state.value = HudState(phase = Phase.LISTENING, status = "escuchando · toca para enviar")
         recording = scope.launch {
+            val detector = endpointer?.invoke(audio.sampleRate)
+            val self = currentCoroutineContext()[Job]
             try {
-                audio.record().collect { chunk -> link.sendAudio(chunk) }
+                audio.record().collect { chunk ->
+                    link.sendAudio(chunk)
+                    when (detector?.accept(chunk)) {
+                        SpeechEndpointer.Decision.END -> {
+                            scope.launch { if (recording === self) finishListening() }
+                            awaitCancellation() // finishListening cancela esta grabación
+                        }
+                        SpeechEndpointer.Decision.NO_SPEECH -> {
+                            scope.launch { if (recording === self) giveUpListening() }
+                            awaitCancellation()
+                        }
+                        else -> Unit
+                    }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -130,6 +150,13 @@ class AssistantController(
             queryStartedAt = clock()
             if (!link.send(ClientMessage.ListenEnd)) fail("sin conexión con el servidor")
         }
+    }
+
+    /** Nadie habló: se descarta la pregunta sin molestar con un error. */
+    private fun giveUpListening() {
+        stopRecording()
+        link.send(ClientMessage.Cancel)
+        _state.value = idle().copy(status = "no te oí · toca para hablar")
     }
 
     private fun stopRecording() {
