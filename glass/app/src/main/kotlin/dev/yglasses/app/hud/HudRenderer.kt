@@ -8,6 +8,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.core.content.ContextCompat
 import dev.yglasses.app.R
 import dev.yglasses.app.databinding.ActivityMainBinding
+import dev.yglasses.app.inventory.ProductCardView
 
 /**
  * Aplica un [HudScreen] a las vistas. No decide nada: solo colores, tamaños y transiciones.
@@ -56,6 +57,8 @@ class HudRenderer(private val b: ActivityMainBinding) {
         b.meta.setTextColor(statusColor)
         setRecording(s.recording)
         b.reticle.visibility = if (s.reticle) View.VISIBLE else View.GONE
+        b.body.visibility = if (s.product == null) View.VISIBLE else View.INVISIBLE
+        ProductCardView.render(b.product, s.product)
 
         if (s.sceneKey != lastScene) {
             if (lastScene != null) animateIn()

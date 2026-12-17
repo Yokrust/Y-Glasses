@@ -2,3 +2,6 @@
 certs/
 *.pem
 *.key
+
+# Base de datos local del inventario (SQLite).
+data/

@@ -1,0 +1,21 @@
+codigo,nombre,referencia,ubicacion,stock,stock_minimo,notas
+2010000000014,Tornillo hexagonal DIN 933 M8×30 inox A2,DIN933-M8X30-A2,A-01-1,240,100,Caja de 100 uds.
+2010000000021,Tuerca hexagonal DIN 934 M8 inox A2,DIN934-M8-A2,A-01-2,380,150,Caja de 200 uds.
+2010000000038,Arandela plana DIN 125 M8 inox A2,DIN125-M8-A2,A-01-3,500,200,
+2010000000045,Tornillo Allen DIN 912 M6×20 8.8 zincado,DIN912-M6X20-88,A-02-1,60,80,Pedido abierto al proveedor
+2010000000052,"Tornillo autorroscante DIN 7981 4,2×19",DIN7981-4.2X19,A-02-3,0,200,"Agotado: usar 4,2×16 de A-02-4"
+2010000000069,Varilla roscada DIN 975 M10×1000 zincada,DIN975-M10X1000,A-03-1,25,10,
+2020000000013,Rodamiento rígido de bolas 6204-2RS,6204-2RS,B-02-1,18,10,Engrasado de por vida
+2020000000020,Rodamiento rígido de bolas 6205-2RS,6205-2RS,B-02-2,7,10,
+2020000000037,Rodamiento de rodillos cónicos 30205,30205,B-02-4,4,4,Montar por parejas
+2020000000044,Soporte de pie con rodamiento UCP205,UCP205,B-03-1,6,2,
+2020000000051,Correa trapezoidal SPZ 1250,SPZ-1250,B-04-1,9,4,
+2030000000012,Filtro hidráulico de retorno 10 µm,FHR-10-160,C-01-1,12,4,
+2030000000029,Filtro de aire para compresor de tornillo,FAC-0245,C-01-2,3,5,Cambiar cada 2000 h
+2030000000036,"Filtro de aceite rosca 3/4""-16 UNF",FAO-3416,C-01-3,9,6,
+2030000000043,Cartucho filtrante de partículas 5 µm,CFP-5-250,C-02-1,30,10,
+2040000000011,"Cable apantallado 4×0,75 mm² (bobina 100 m)",LIYCY-4X075-100,D-01,5,2,
+2040000000028,"Cable de control 7G1,5 mm² (bobina 50 m)",H05VV-7G15-50,D-02,1,2,
+2040000000035,Prensaestopas M20 IP68 poliamida,PE-M20-IP68,D-04-2,75,30,
+YG-KIT-0001,Kit de mantenimiento bomba P-101,KIT-P101,E-01-1,2,1,Etiqueta QR en la caja
+YG-M12-5M,Cable sensor M12 4 polos acodado 5 m,M12-4P-A-5,D-03-2,22,10,Etiqueta Data Matrix en la bolsa
