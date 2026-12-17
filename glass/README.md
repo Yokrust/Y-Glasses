@@ -102,6 +102,10 @@ adb shell "am start -n dev.yglasses/.MainActivity --es teleprompter_partial 'có
 
 El flujo de voz real se prueba en el simulador web (`http://127.0.0.1:8000/`, tecla T).
 
+| Elegir guion | Leyendo (lo leído en gris) |
+|---|---|
+| ![Lista de guiones](docs/screenshots/teleprompter-guiones.png) | ![Teleprompter leyendo](docs/screenshots/teleprompter-lectura.png) |
+
 ## Escanear códigos
 
 Tap con dos dedos (o `S` en el emulador, o `--ez scan true`) abre el modo escaneo: el HUD
