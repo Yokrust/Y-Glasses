@@ -120,11 +120,18 @@ no se envía ninguno de estos mensajes (configuración y reglas: `server/README.
 | `title` | Una línea (≤ 48 caracteres). Por defecto, el último nivel del tópico (`cpu`). |
 | `text` | El mensaje o el valor (≤ 160 caracteres, sin saltos de línea). Puede estar vacío. |
 | `ts` | Cuándo ocurrió, en **milisegundos** desde epoch (UTC): el del mensaje si traía `ts`, si no, la llegada al servidor. |
-| `acked` | Solo en `telemetry_snapshot`, y solo `true`: alerta ya reconocida. |
+| `acked` | Solo aparece si es `true`: alerta ya reconocida (en el snapshot, o en una alerta que sigue activa). |
 
 **Frecuencia.** Como mucho un evento cada `YGLASS_MQTT_INTERVAL_S` (5 s) **por tópico**: si
 llegan más, se envía el último al cumplirse el intervalo. Al agrupar, un nivel menor no pisa a
 uno mayor pendiente (una alerta aplazada no se pierde porque detrás llegue un `info`).
+
+**Una alerta por episodio.** Mientras un tópico siga en `alert` (la CPU sigue por encima del
+umbral, el mismo servicio sigue caído), cada mensaje nuevo **actualiza la misma alerta**: llega
+un `telemetry` con el **mismo `id`** y los datos nuevos, y con `acked: true` si ya se reconoció.
+El cliente lo trata como una actualización (no vuelve a avisar ni a hablar). Cuando el tópico
+baja de nivel, el episodio termina; si vuelve a `alert`, es una alerta nueva con otro `id`.
+Para alertas independientes, usa tópicos distintos (`alertas/<host>/<servicio>`).
 
 **Snapshot.** Al conectar, tras `ready`, llega siempre un `telemetry_snapshot` (aunque esté
 vacío) con hasta `YGLASS_TELEMETRY_HISTORY` (50) eventos: el último de cada tópico y todas las

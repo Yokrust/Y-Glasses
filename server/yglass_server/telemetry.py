@@ -202,7 +202,7 @@ class TelemetryEvent:
     def to_wire(self) -> dict[str, Any]:
         d = asdict(self)
         if not self.acked:
-            del d["acked"]  # solo aparece (true) en el snapshot, para alertas ya vistas
+            del d["acked"]  # solo aparece si es true: alerta ya vista (snapshot o alerta que sigue)
         return d
 
     def message(self) -> dict[str, Any]:
@@ -373,6 +373,7 @@ class TelemetryHub:
         self._next_sub = 0
         self._events: OrderedDict[str, TelemetryEvent] = OrderedDict()  # id → evento, del más antiguo
         self._latest: dict[str, str] = {}  # tópico → id del último evento no-alerta guardado
+        self._active_alert: dict[str, str] = {}  # tópico → id de su alerta en curso
         self._topics: dict[str, _TopicState] = {}
         self.status = TelemetryStatus()
 
@@ -453,7 +454,19 @@ class TelemetryHub:
             await self._emit(event)
 
     async def _emit(self, event: TelemetryEvent) -> None:
-        event.id = uuid.uuid4().hex[:12]
+        # Una alerta que sigue activa (el evento anterior del tópico también era alerta) no es
+        # una alerta nueva: actualiza la misma (mismo id; si ya estaba vista, sigue vista). Así una
+        # CPU que se queda por encima del umbral avisa una vez, no cada 5 s.
+        active = self._active_alert.get(event.topic) if event.level == "alert" else None
+        previous = self._events.pop(active, None) if active else None
+        if previous is not None:
+            event.id, event.acked = previous.id, previous.acked
+        else:
+            event.id = uuid.uuid4().hex[:12]
+        if event.level == "alert":
+            self._active_alert[event.topic] = event.id
+        else:
+            self._active_alert.pop(event.topic, None)  # el episodio de alerta ha terminado
         self._store(event)
         self.status.sent += 1
         log.debug("telemetría %s [%s] %s: %s", event.topic, event.level, event.title, event.text)
@@ -466,7 +479,7 @@ class TelemetryHub:
             if old is not None:
                 self._events.pop(old, None)
             self._latest[event.topic] = event.id
-        self._events[event.id] = event
+        self._events[event.id] = event  # al final: es el más reciente
         while len(self._events) > self.history:
             old_id, old = self._events.popitem(last=False)
             if self._latest.get(old.topic) == old_id:

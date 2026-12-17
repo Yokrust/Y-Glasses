@@ -26,6 +26,13 @@ class TelemetryProtocolTest {
     }
 
     @Test
+    fun `evento en directo de una alerta ya vista que sigue activa`() {
+        val text = """{"type":"telemetry","id":"a1","topic":"yglass/alertas/nginx","level":"alert",
+            "title":"nginx caído","text":"web-2","ts":1765969200123,"acked":true}"""
+        assertEquals(ServerEvent.Telemetry(alert.copy(acked = true)), ProtocolCodec.decode(text))
+    }
+
+    @Test
     fun `nivel desconocido o ausente es info`() {
         val e = ProtocolCodec.decode("""{"type":"telemetry","id":"x","level":"critico-nuevo","title":"t"}""")
         assertEquals(TelemetryLevel.INFO, (e as ServerEvent.Telemetry).item.level)

@@ -196,20 +196,42 @@ def test_interval_uses_the_clock():
     asyncio.run(scenario())
 
 
-def test_history_keeps_latest_value_per_topic_and_every_alert():
+def test_history_keeps_latest_value_per_topic_and_the_alerts():
     async def scenario():
         rules = parse_rules([{"topic": "alertas/#", "level": "alert"}])
         hub, clock, sent = make_hub(rules=rules, min_interval_s=0, history=4)
         for v in (b"1", b"2", b"3"):
             await hub.ingest("m/cpu", v)
         await hub.ingest("alertas/a", b"A1")
-        await hub.ingest("alertas/a", b"A2")
+        await hub.ingest("alertas/b", b"A2")
         snap = hub.snapshot_message()
         assert snap["type"] == "telemetry_snapshot"
         assert [e["text"] for e in snap["events"]] == ["3", "A1", "A2"]
         for v in (b"x", b"y", b"z"):  # tres tópicos más: se expulsa lo más antiguo (N = 4)
             await hub.ingest(f"otro/{v.decode()}", v)
         assert [e["text"] for e in hub.snapshot_message()["events"]] == ["A2", "x", "y", "z"]
+
+    asyncio.run(scenario())
+
+
+def test_a_sustained_alert_updates_the_same_event_instead_of_repeating():
+    async def scenario():
+        rules = parse_rules([{"topic": "m/cpu", "alert_above": 95}])
+        hub, clock, sent = make_hub(rules=rules, min_interval_s=0)
+        await hub.ingest("m/cpu", b"97")
+        await hub.ingest("m/cpu", b"99")  # sigue alta: misma alerta, valor nuevo
+        first, second = sent
+        assert first["level"] == second["level"] == "alert" and first["id"] == second["id"]
+        assert second["text"] == "99" and "acked" not in second
+        assert await hub.ack(first["id"])
+        await hub.ingest("m/cpu", b"98")  # sigue alta y ya vista: no vuelve a avisar
+        assert sent[-1]["id"] == first["id"] and sent[-1]["acked"] is True
+        assert [e["text"] for e in hub.snapshot_message()["events"]] == ["98"]
+        await hub.ingest("m/cpu", b"40")  # baja: fin del episodio
+        await hub.ingest("m/cpu", b"97")  # vuelve a subir: alerta NUEVA
+        assert sent[-2]["level"] == "info" and sent[-1]["id"] != first["id"] and "acked" not in sent[-1]
+        snap = hub.snapshot_message()["events"]
+        assert [(e["text"], e.get("acked", False)) for e in snap] == [("98", True), ("40", False), ("97", False)]
 
     asyncio.run(scenario())
 

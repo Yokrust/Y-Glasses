@@ -2,7 +2,8 @@
 
 Simula una pequeña infraestructura bajo `<prefijo>/` (por defecto `yglass/`):
 
-- `metricas/cpu`           número (%), cada 2 s; de vez en cuando un pico (> 95 → alerta por regla)
+- `metricas/cpu`           número (%), cada 2 s; de vez en cuando un pico de varias muestras
+                           (> 95 → una sola alerta por regla, que se actualiza mientras dura)
 - `metricas/disco/raiz`    número (%), cada 10 s, sube poco a poco (> 85 → warn)
 - `scripts/backup`         JSON {level, title, text}: inicio → progreso → fin (o error), en bucle
 - `alertas/<servicio>`     JSON {title, text} cada ~40 s (→ alert por la regla `alertas/#`)
@@ -45,6 +46,7 @@ class Demo:
         self.prefix = prefix.rstrip("/")
         self.speed = speed
         self.cpu = 35.0
+        self.spike = 0
         self.disk = 78.0
 
     async def pub(self, topic: str, payload: object, *, retain: bool = False) -> None:
@@ -58,8 +60,11 @@ class Demo:
     # -- métricas --
 
     async def cpu_once(self) -> None:
-        if random.random() < 0.08:
-            value = random.uniform(96, 99.5)  # pico: alerta por umbral
+        if self.spike == 0 and random.random() < 0.03:
+            self.spike = random.randint(3, 6)  # pico de unas muestras: UNA alerta por umbral
+        if self.spike:
+            self.spike -= 1
+            value = random.uniform(96, 99.5)
         else:
             self.cpu = min(90.0, max(5.0, self.cpu + random.uniform(-8, 8)))
             value = self.cpu

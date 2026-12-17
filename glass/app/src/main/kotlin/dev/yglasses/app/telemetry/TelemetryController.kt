@@ -31,13 +31,18 @@ object TelemetryReducer {
     /** Alertas pendientes como mucho (se descartan las más antiguas). */
     const val MAX_ALERTS = 20
 
-    /** Un evento en directo. */
+    /**
+     * Un evento en directo. Con un `id` ya conocido es la misma alerta que sigue activa (p. ej.
+     * la CPU sigue alta): se actualiza en su sitio de la cola, sin volver a avisar.
+     */
     fun event(s: TelemetryState, item: TelemetryItem): TelemetryState {
-        val queue = item.level == TelemetryLevel.ALERT && !item.acked && s.alerts.none { it.id == item.id }
-        return s.copy(
-            items = latestPerTopic(s.items.filter { it.topic != item.topic } + item),
-            alerts = if (queue) (s.alerts + item).takeLast(MAX_ALERTS) else s.alerts,
-        )
+        val queued = s.alerts.indexOfFirst { it.id == item.id }
+        val alerts = when {
+            item.level != TelemetryLevel.ALERT || item.acked -> s.alerts.filter { it.id != item.id }
+            queued >= 0 -> s.alerts.toMutableList().also { it[queued] = item }
+            else -> (s.alerts + item).takeLast(MAX_ALERTS)
+        }
+        return s.copy(items = latestPerTopic(s.items.filter { it.topic != item.topic } + item), alerts = alerts)
     }
 
     /**

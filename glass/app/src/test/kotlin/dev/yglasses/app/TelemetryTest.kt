@@ -85,6 +85,19 @@ class TelemetryReducerTest {
     }
 
     @Test
+    fun `una alerta que sigue activa se actualiza en su sitio`() {
+        var s = TelemetryState()
+        s = TelemetryReducer.event(s, item("a", "m/cpu", TelemetryLevel.ALERT, text = "97"))
+        s = TelemetryReducer.event(s, item("b", "alertas/x", TelemetryLevel.ALERT))
+        s = TelemetryReducer.event(s, item("a", "m/cpu", TelemetryLevel.ALERT, text = "99"))
+        assertEquals(listOf("a" to "99", "b" to "b"), s.alerts.map { it.id to it.text })
+        // Reconocida en otra conexión y sigue alta: el servidor la manda con acked = true.
+        s = TelemetryReducer.event(s, item("a", "m/cpu", TelemetryLevel.ALERT, text = "98", acked = true))
+        assertEquals(listOf("b"), s.alerts.map { it.id })
+        assertEquals("98", s.items.first { it.topic == "m/cpu" }.text)
+    }
+
+    @Test
     fun `el snapshot sustituye el estado y respeta los acks locales`() {
         var s = TelemetryReducer.event(TelemetryState(), item("viejo", "m/olvidado"))
         s = TelemetryReducer.snapshot(
