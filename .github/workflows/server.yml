@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: uv + Python 3.13
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2  # astral no publica etiquetas de versión mayor (v10)
         with:
           python-version: "3.13"
           enable-cache: true
