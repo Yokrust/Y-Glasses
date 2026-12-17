@@ -1,0 +1,112 @@
+package dev.yglasses.app.tts
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.util.Log
+import dev.yglasses.core.Speaker
+import java.util.Locale
+
+/**
+ * [Speaker] con el `TextToSpeech` del sistema.
+ *
+ * - Usa español si el motor lo tiene; si no, el idioma por defecto del motor.
+ * - Mientras el motor arranca, guarda solo el último texto pedido y lo dice al estar listo.
+ * - Si no hay motor de TTS (p. ej. el AVD sin Google APIs) se queda en silencio, sin fallar.
+ *
+ * Se puede llamar desde cualquier hilo. Hay que llamar a [close] al terminar.
+ */
+class AndroidSpeaker(context: Context) : Speaker, AutoCloseable {
+
+    private val lock = Any()
+    private var tts: TextToSpeech? = null
+    private var ready = false
+    private var failed = false
+    private var pending: String? = null
+    private var utterance = 0
+
+    init {
+        tts = try {
+            TextToSpeech(context.applicationContext) { status -> onInit(status) }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo crear TextToSpeech; sin voz", e)
+            failed = true
+            null
+        }
+    }
+
+    /** True si el motor está listo para hablar. */
+    val isReady: Boolean get() = synchronized(lock) { ready }
+
+    override fun speak(text: String) {
+        if (text.isBlank()) return
+        synchronized(lock) {
+            if (failed) return
+            val engine = tts
+            if (!ready || engine == null) {
+                pending = text
+                return
+            }
+            say(engine, text)
+        }
+    }
+
+    override fun stop() {
+        synchronized(lock) {
+            pending = null
+            if (ready) runCatching { tts?.stop() }
+        }
+    }
+
+    override fun close() {
+        synchronized(lock) {
+            pending = null
+            ready = false
+            failed = true
+            runCatching { tts?.stop() }
+            runCatching { tts?.shutdown() }
+            tts = null
+        }
+    }
+
+    private fun onInit(status: Int) {
+        synchronized(lock) {
+            val engine = tts
+            if (status != TextToSpeech.SUCCESS || engine == null || failed) {
+                Log.w(TAG, "Motor de TTS no disponible (status=$status); sin voz")
+                failed = true
+                pending = null
+                return
+            }
+            chooseLanguage(engine)
+            ready = true
+            pending?.let { say(engine, it) }
+            pending = null
+        }
+    }
+
+    private fun chooseLanguage(engine: TextToSpeech) {
+        val candidates = listOf(Locale.forLanguageTag("es-ES"), Locale.forLanguageTag("es"))
+        val spanish = candidates.firstOrNull { locale ->
+            runCatching { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+        }
+        if (spanish != null) {
+            val result = runCatching { engine.setLanguage(spanish) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            if (result >= TextToSpeech.LANG_AVAILABLE) {
+                Log.i(TAG, "TTS en ${engine.voice?.locale ?: spanish}")
+                return
+            }
+        }
+        Log.i(TAG, "TTS sin español; se usa el idioma por defecto del motor")
+    }
+
+    private fun say(engine: TextToSpeech, text: String) {
+        val id = "yglasses-${utterance++}"
+        val result = runCatching { engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) }
+            .getOrDefault(TextToSpeech.ERROR)
+        if (result != TextToSpeech.SUCCESS) Log.w(TAG, "TTS no pudo decir el texto (result=$result)")
+    }
+
+    private companion object {
+        const val TAG = "AndroidSpeaker"
+    }
+}

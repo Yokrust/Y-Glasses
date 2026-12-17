@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Y-Glasses</string>
+    <string name="perm_both_denied">Sin permiso de micro ni cámara · toca para pedirlo</string>
+    <string name="perm_mic_denied">Sin permiso de micro · toca para pedirlo</string>
+    <string name="perm_camera_denied">Sin permiso de cámara · preguntas sin imagen</string>
 </resources>

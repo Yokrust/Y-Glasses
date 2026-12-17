@@ -1,14 +1,161 @@
 package dev.yglasses.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.TextView
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import dev.yglasses.app.databinding.ActivityMainBinding
+import dev.yglasses.app.gesture.GlassGestureDetector
+import dev.yglasses.app.gesture.HudAction
+import dev.yglasses.app.gesture.HudInput
+import dev.yglasses.app.hud.HudRenderer
+import kotlinx.coroutines.launch
 
-/** Marcador: la sesión "app" lo sustituye por el HUD real. */
-class MainActivity : AppCompatActivity() {
+/**
+ * Pantalla única de las gafas: el HUD de 640×360.
+ *
+ * - Pinta [HudViewModel.screen], que se deriva de `Assistant.state`.
+ * - Touchpad ([GlassGestureDetector]), botón de cámara y teclado del emulador → [HudAction].
+ * - Pantalla completa inmersiva y pantalla encendida mientras está en primer plano.
+ * - Pide CAMERA y RECORD_AUDIO al arrancar y avisa en el HUD si se deniegan.
+ * - Extra `server_url` para cambiar el servidor (ver [ServerSettings]).
+ */
+class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
+
+    private val vm: HudViewModel by viewModels()
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var renderer: HudRenderer
+    private lateinit var gestures: GlassGestureDetector
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { updatePermissionWarning() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(TextView(this).apply { text = "Y-Glasses"; textSize = 32f; gravity = Gravity.CENTER })
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        renderer = HudRenderer(binding)
+        gestures = GlassGestureDetector(this, this)
+
+        // FLAG_KEEP_SCREEN_ON solo actúa mientras la ventana es visible: en segundo plano no gasta.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        enterImmersive()
+
+        if (savedInstanceState == null) {
+            applyServerExtra(intent)
+            vm.announceServer()
+            requestMissingPermissions()
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.screen.collect { renderer.render(it) }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (applyServerExtra(intent)) vm.announceServer()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterImmersive()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Al volver de Ajustes el usuario puede haber concedido los permisos.
+        updatePermissionWarning()
+    }
+
+    override fun onStop() {
+        renderer.stop()
+        super.onStop()
+    }
+
+    // ── Entrada ────────────────────────────────────────────────────────────────
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+        gestures.onTouchEvent(ev) || super.dispatchTouchEvent(ev)
+
+    override fun onGesture(gesture: GlassGestureDetector.Gesture): Boolean {
+        val action = HudInput.fromGesture(gesture) ?: return false
+        perform(action)
+        return true
+    }
+
+    /**
+     * Teclas mapeadas: se consumen tanto al pulsar como al soltar (para que Atrás no cierre la
+     * actividad por su cuenta) y se ignoran las repeticiones de tecla mantenida.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val action = HudInput.fromKeyCode(event.keyCode) ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) perform(action)
+        return true
+    }
+
+    private fun perform(action: HudAction) {
+        when (vm.onAction(action)) {
+            HudViewModel.Effect.NONE -> Unit
+            HudViewModel.Effect.REQUEST_MIC_PERMISSION -> requestMissingPermissions()
+            HudViewModel.Effect.EXIT -> finish()
+        }
+    }
+
+    // ── Configuración y permisos ──────────────────────────────────────────────
+
+    /** Devuelve true si el intent traía una URL válida. */
+    private fun applyServerExtra(intent: Intent?): Boolean {
+        val url = intent?.getStringExtra(ServerSettings.EXTRA_SERVER_URL) ?: return false
+        return vm.setServerUrl(url)
+    }
+
+    private fun requestMissingPermissions() {
+        val missing = PERMISSIONS.filterNot { granted(it) }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun updatePermissionWarning() {
+        val mic = granted(Manifest.permission.RECORD_AUDIO)
+        val camera = granted(Manifest.permission.CAMERA)
+        vm.micGranted = mic
+        vm.setPermissionWarning(
+            when {
+                !mic && !camera -> getString(R.string.perm_both_denied)
+                !mic -> getString(R.string.perm_mic_denied)
+                !camera -> getString(R.string.perm_camera_denied)
+                else -> null
+            },
+        )
+    }
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun enterImmersive() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private companion object {
+        val PERMISSIONS = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     }
 }

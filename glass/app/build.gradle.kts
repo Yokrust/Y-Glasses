@@ -22,6 +22,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Los tests JVM tocan android.util.Log (vía AndroidSpeaker no, pero por si acaso): stubs que devuelven 0.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -34,4 +36,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      HUD de 640×360 px a 240 dpi (densidad 1,5): 1 dp = 1,5 px → 427×240 dp.
+      Tamaños calcados del simulador web (en px de pantalla): transcripción 21 px,
+      respuesta 32 px (34 caracteres por línea caben en 584 px), estado 16,5 px.
+    -->
+    <dimen name="hud_margin_h">18dp</dimen>          <!-- 27 px -->
+    <dimen name="hud_margin_top">10dp</dimen>
+    <dimen name="hud_margin_bottom">8dp</dimen>
+    <dimen name="hud_text_transcript">14sp</dimen>  <!-- 21 px -->
+    <dimen name="hud_text_answer">21sp</dimen>      <!-- 31,5 px -->
+    <dimen name="hud_text_answer_min">14sp</dimen>  <!-- autoajuste si una línea no cabe -->
+    <dimen name="hud_text_error">17sp</dimen>
+    <dimen name="hud_text_status">11sp</dimen>      <!-- 16,5 px -->
+    <dimen name="hud_answer_gap">10dp</dimen>
+    <dimen name="hud_rec_dot">7dp</dimen>
+</resources>

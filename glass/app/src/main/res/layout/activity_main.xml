@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HUD de 640×360. Fondo negro puro: en el prisma se ve transparente. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/hud_background"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/hud_margin_h"
+    android:paddingTop="@dimen/hud_margin_top"
+    android:paddingEnd="@dimen/hud_margin_h"
+    android:paddingBottom="@dimen/hud_margin_bottom">
+
+    <!-- Transcripción (ámbar) o aviso: una línea con elipsis. -->
+    <TextView
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:maxLines="1"
+        android:singleLine="true"
+        android:textColor="@color/hud_transcript"
+        android:textSize="@dimen/hud_text_transcript"
+        tools:text="¿Qué estoy viendo?" />
+
+    <!-- Respuesta: blanca, grande, 3 líneas como mucho; se reduce si una línea no cabe. -->
+    <TextView
+        android:id="@+id/body"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/hud_answer_gap"
+        android:layout_weight="1"
+        android:autoSizeMaxTextSize="@dimen/hud_text_answer"
+        android:autoSizeMinTextSize="@dimen/hud_text_answer_min"
+        android:autoSizeStepGranularity="1sp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="top|start"
+        android:includeFontPadding="false"
+        android:lineSpacingMultiplier="1.12"
+        android:maxLines="3"
+        android:textColor="@color/hud_answer"
+        android:textSize="@dimen/hud_text_answer"
+        tools:text="Una taza de café sobre una mesa de\nmadera, junto a un portátil\nabierto." />
+
+    <!-- Línea de estado: punto de grabación, estado y, a la derecha, imagen / latencia. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/recDot"
+            android:layout_width="@dimen/hud_rec_dot"
+            android:layout_height="@dimen/hud_rec_dot"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/rec_dot"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:singleLine="true"
+            android:textColor="@color/hud_status"
+            android:textSize="@dimen/hud_text_status"
+            tools:text="listo" />
+
+        <TextView
+            android:id="@+id/meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:singleLine="true"
+            android:textColor="@color/hud_status"
+            android:textSize="@dimen/hud_text_status"
+            tools:text="imagen · 820 ms" />
+    </LinearLayout>
+</LinearLayout>
