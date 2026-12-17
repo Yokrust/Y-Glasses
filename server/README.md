@@ -332,3 +332,267 @@ adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload YG-KIT-
 
 En el simulador web (`/`), la tarjeta **Inventario** consulta un código, busca por texto y
 ajusta el stock, con el token del campo de la tarjeta Servidor.
+
+## Ejecutar como servicio
+
+Para que el servidor arranque solo y se reinicie si se cae, sin dejar una terminal abierta.
+Hay tres variantes: **macOS** (LaunchAgent de launchd), **Linux con systemd** y **Docker**. En
+todas, por defecto solo escucha en `127.0.0.1`; abrirlo a la red local es un paso explícito (ver
+[Exponerlo a la red local](#exponerlo-a-la-red-local-con-seguridad)).
+
+| Archivo | Para qué |
+|---|---|
+| `deploy/macos/dev.yglasses.server.plist` | Plantilla del LaunchAgent (la rellena `install.sh`) |
+| `deploy/macos/install.sh` · `uninstall.sh` · `status.sh` | Instalar, quitar y ver el estado en macOS |
+| `deploy/macos/run.sh` | Envoltorio que lanza launchd: rota el log y ejecuta `uv run yglass-server` |
+| `deploy/linux/yglasses.service` | Unidad systemd de ejemplo (sin Docker) |
+| `Dockerfile` · `.dockerignore` · `docker-compose.yml` | Imagen y despliegue con Docker |
+
+### macOS (launchd)
+
+Instálalo desde el checkout principal (no desde un worktree que se vaya a borrar) y con
+`.env` ya configurado:
+
+```bash
+cd server
+deploy/macos/install.sh --dry-run     # muestra el plist y los comandos, sin cambiar nada
+deploy/macos/install.sh               # instala y arranca (solo 127.0.0.1)
+deploy/macos/status.sh                # estado, últimas líneas del log y /health
+```
+
+`install.sh`:
+
+- Genera `~/Library/LaunchAgents/dev.yglasses.server.plist` con las rutas reales de `uv` y de
+  `server/` y lo valida con `plutil -lint`.
+- Ejecuta `uv sync` con los extras que hagan falta: añade `whisper` si `.env` tiene
+  `YGLASS_STT=faster-whisper` y `postgres` si tiene `YGLASS_DATABASE_URL`. Se pueden forzar
+  con `--extra whisper`.
+- Lo carga con `launchctl bootstrap` + `kickstart` y espera a que `/health` responda (con
+  Whisper, el primer arranque puede tardar porque descarga el modelo).
+
+Volver a ejecutarlo reinstala el servicio con las opciones nuevas. Otras opciones: `--port N`
+(por defecto `YGLASS_PORT` de `.env`, o 8000), `--uv RUTA`, `--no-wait`, `--output ARCHIVO`
+(solo genera el plist) y `--help`.
+
+Cómo se comporta el servicio:
+
+- **Arranca al iniciar sesión** (`RunAtLoad`). Es un agente de usuario: sin sesión iniciada en
+  el Mac no corre.
+- **Se reinicia si se cae** (`KeepAlive`), como mucho una vez cada 15 s (`ThrottleInterval`).
+  Si falla en bucle (por ejemplo, el puerto está ocupado), el motivo está en el log.
+- Su **directorio de trabajo es `server/`**, así que lee `server/.env` como al arrancarlo a mano.
+- `YGLASS_HOST` y `YGLASS_PORT` van en el plist y **pisan lo que diga `.env`**: sin `--lan`
+  escucha en `127.0.0.1` aunque `.env` diga `0.0.0.0`.
+- Al arrancar ejecuta `uv run`, que instala las dependencias nuevas si `uv.lock` ha cambiado.
+
+Para parar o arrancar el servicio sin desinstalarlo (volverá a arrancar en el próximo inicio
+de sesión):
+
+```bash
+launchctl bootout gui/$(id -u)/dev.yglasses.server                                    # parar
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.yglasses.server.plist     # arrancar
+launchctl kickstart -k gui/$(id -u)/dev.yglasses.server                               # reiniciar
+```
+
+Con `KeepAlive`, matar el proceso (`kill`, Monitor de Actividad) no basta: launchd lo vuelve a
+lanzar. Para pararlo hay que usar `bootout`.
+
+### Linux con systemd
+
+`deploy/linux/yglasses.service` es un ejemplo para un servidor Linux sin Docker. Supone:
+
+- el repo en `/opt/y-glasses`;
+- un usuario de sistema `yglasses`;
+- el entorno creado de antemano con `uv sync`.
+
+El servicio arranca directamente `.venv/bin/yglass-server`, sin uv, así que no necesita red ni
+escribir en el venv. Los pasos completos están en la cabecera del archivo; en resumen:
+
+```bash
+sudo useradd --system --home-dir /opt/y-glasses --shell /usr/sbin/nologin yglasses
+sudo git clone <repo> /opt/y-glasses && sudo chown -R yglasses: /opt/y-glasses
+sudo -u yglasses -H sh -c 'cd /opt/y-glasses/server && uv sync --locked --no-dev --extra whisper'
+sudo -u yglasses cp /opt/y-glasses/server/.env.example /opt/y-glasses/server/.env   # edítalo
+sudo chmod 600 /opt/y-glasses/server/.env
+sudo -u yglasses mkdir -p /opt/y-glasses/server/data
+sudo cp /opt/y-glasses/server/deploy/linux/yglasses.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now yglasses
+systemctl status yglasses
+```
+
+Detalles de la unidad:
+
+- `Restart=on-failure`, con un máximo de 5 reinicios en 2 minutos.
+- Endurecimiento con `ProtectSystem=strict`: solo puede escribir en `server/data/` y en
+  `/var/cache/yglasses` (modelos de Whisper, `HF_HOME`).
+- `YGLASS_HOST=127.0.0.1` en la unidad pisa lo que diga `.env`.
+- En Linux no existe `YGLASS_WHISPER_DEVICE=mps`: usa `auto`, `cpu` o `cuda`. Con `cuda`, quita
+  `PrivateDevices=yes`.
+
+### Docker
+
+```bash
+cd server
+cp -n .env.example .env && chmod 600 .env    # y edítalo
+mkdir -p data
+docker compose up -d --build                 # imagen básica, publicada solo en 127.0.0.1:8000
+docker compose ps                            # el estado incluye el HEALTHCHECK (healthy)
+```
+
+- **Imagen** (`Dockerfile`):
+  - multietapa, con uv y Python 3.13 slim;
+  - el paquete se instala desde `uv.lock` (`--locked`);
+  - la imagen final no lleva uv ni el código fuente, solo el venv, y corre como el usuario
+    sin privilegios `app` (UID 10001);
+  - el `HEALTHCHECK` pide `/health`.
+- **Extras**: `YGLASS_EXTRAS=whisper docker compose up -d --build` (o
+  `docker build --build-arg EXTRAS=whisper .`). Varios extras van separados por espacios:
+  `"whisper postgres"`.
+- **Variables de Compose**: `docker-compose.yml` usa `env_file: .env`. Además fija
+  `YGLASS_HOST=0.0.0.0` y `YGLASS_PORT=8000` dentro del contenedor y cambia
+  `YGLASS_WHISPER_DEVICE` a `auto`, porque el `mps` de `.env` del Mac no existe en Linux.
+- **Volúmenes**:
+  - `./data` → `/app/data` (inventario SQLite);
+  - `./scripts` → `/app/scripts` (guiones, solo lectura);
+  - el volumen `models` → `/cache/huggingface` (modelos de Whisper; se descargan la primera
+    vez y sobreviven a las reconstrucciones).
+- **Permisos en Linux**: el contenedor escribe en `./data` como UID 10001. En Linux hay que
+  darle la carpeta con `sudo chown 10001:10001 data`. Si no, la API del inventario responde
+  503. Docker Desktop en Mac no lo necesita.
+- **TLS**: si `.env` tiene `YGLASS_SSL_CERTFILE`/`KEYFILE` con rutas relativas
+  (`certs/yglass-cert.pem`), descomenta el volumen `./certs:/app/certs:ro`. Sin él, el servidor
+  no arranca.
+- **PostgreSQL**: `docker compose --profile postgres up -d --build` levanta además un
+  `postgres:17`, sin publicar el puerto 5432. Hay que poner en `.env`:
+
+  ```bash
+  POSTGRES_PASSWORD=<contraseña>
+  YGLASS_DATABASE_URL=postgresql://yglasses:<contraseña>@postgres:5432/planta
+  YGLASS_EXTRAS=postgres   # o "whisper postgres"
+  ```
+
+- `restart: unless-stopped`: Docker lo vuelve a arrancar si se cae y al reiniciar la máquina,
+  salvo que lo hayas parado con `docker compose stop`.
+
+**Tamaño de la imagen.** Es una estimación hecha con las ruedas Linux de `uv.lock` (dic. 2026):
+
+| Variante | Dependencias | Imagen aprox. |
+|---|---|---|
+| básica (`EXTRAS=""`) | ~110 MB | ~230 MB |
+| `whisper`, amd64 | ~430 MB | ~550 MB |
+| `whisper`, arm64 | ~290 MB | ~410 MB |
+
+- Las cifras de la imagen suman a las dependencias unos 120 MB de `python:3.13-slim`.
+- Lo que más pesa de `whisper`: PyAV con FFmpeg (~110 MB), CTranslate2 (~85 MB) y ONNX
+  Runtime (~80 MB).
+- Los modelos van aparte, en el volumen: `tiny` ~75 MB, `small` ~480 MB, `large-v3` ~3 GB.
+- El workflow `server-docker` construye las dos variantes y apunta el tamaño exacto en el
+  resumen de la ejecución.
+
+Sin Compose:
+
+```bash
+docker run -d --name yglasses --restart unless-stopped --env-file .env \
+  -p 127.0.0.1:8000:8000 -v "$PWD/data:/app/data" -v yglasses-models:/cache/huggingface \
+  yglass-server:local
+```
+
+Sin Compose nadie pisa `.env`, así que no debe tener `YGLASS_HOST`, `YGLASS_PORT` ni
+`YGLASS_WHISPER_DEVICE=mps`: dentro del contenedor tiene que escuchar en `0.0.0.0:8000`.
+
+### Logs
+
+| Variante | Dónde | Cómo verlos |
+|---|---|---|
+| macOS | `~/Library/Logs/yglasses/server.log` (y `.1`–`.3`) | `deploy/macos/status.sh -f`, `tail -f ~/Library/Logs/yglasses/server.log` o la app Consola |
+| systemd | journal | `journalctl -u yglasses -f` (`-b` desde el último arranque) |
+| Docker | json-file, 3 × 10 MB | `docker compose logs -f server` |
+
+En macOS, `run.sh` rota el log:
+
+- cuando pasa de 10 MiB, lo copia a `server.log.1` y vacía el original;
+- guarda 3 copias;
+- lo comprueba al arrancar y cada minuto.
+
+La carpeta tiene permisos 700 porque el log puede incluir lo que se pregunta y se responde.
+
+### Actualizar tras un `git pull`
+
+| Variante | Comandos |
+|---|---|
+| macOS | `git pull && launchctl kickstart -k gui/$(id -u)/dev.yglasses.server` (`uv run` instala las dependencias nuevas al arrancar). Si cambian `deploy/macos/` o las opciones (puerto, `--lan`, extras), vuelve a ejecutar `deploy/macos/install.sh` con las mismas opciones. |
+| systemd | `sudo -u yglasses git -C /opt/y-glasses pull`, después `sudo -u yglasses -H sh -c 'cd /opt/y-glasses/server && uv sync --locked --no-dev --extra whisper'` y `sudo systemctl restart yglasses`. Si cambió la unidad: cópiala otra vez y `sudo systemctl daemon-reload`. |
+| Docker | `git pull && docker compose up -d --build` (y `docker image prune` de vez en cuando) |
+
+### Revertir todo
+
+**macOS:**
+
+```bash
+deploy/macos/uninstall.sh --purge-logs
+```
+
+Para el servicio, borra el plist y los logs. No toca `.env`, `data/` ni `.venv`. Si añadiste
+una regla al firewall, quítala con `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --remove <python>`.
+
+**systemd:**
+
+```bash
+sudo systemctl disable --now yglasses
+sudo rm /etc/systemd/system/yglasses.service && sudo systemctl daemon-reload
+sudo rm -rf /var/cache/yglasses      # opcional: modelos descargados
+sudo userdel yglasses                # opcional
+```
+
+**Docker:**
+
+```bash
+docker compose down                  # para y borra los contenedores
+docker compose down -v               # además borra los volúmenes: modelos y PostgreSQL (./data se queda)
+docker image rm yglass-server:local
+```
+
+### Exponerlo a la red local con seguridad
+
+Las gafas necesitan llegar al servidor por la wifi. Antes de abrirlo:
+
+1. **Token obligatorio.**
+
+   ```bash
+   echo "YGLASS_TOKEN=$(openssl rand -hex 16)" >> .env
+   chmod 600 .env
+   ```
+
+   Con token, `/ws`, `/api/scripts` y `/api/inventory` lo exigen. `/health` y el simulador
+   (`/`) no lo piden; `/health` dice la versión y los backends.
+2. **TLS** ([HTTPS y `wss://`](#https-y-wss-tls-opcional)): sin él, el token y el audio viajan
+   en claro por la wifi.
+3. **Abrir el puerto de forma explícita**, según la variante:
+   - **macOS**: `deploy/macos/install.sh --lan`. Se niega si `.env` no tiene `YGLASS_TOKEN` y
+     avisa si no hay TLS.
+   - **systemd**: `Environment=YGLASS_HOST=0.0.0.0` en la unidad.
+   - **Docker**: `YGLASS_PUBLISH_ADDR=<IP-del-servidor-en-la-LAN>` (o `0.0.0.0`) en `.env` y
+     `docker compose up -d`.
+4. **Firewall.**
+   - **macOS**: activa el firewall en Ajustes del Sistema → Red → Cortafuegos. Un LaunchAgent no
+     puede mostrar el aviso de "¿Permitir conexiones entrantes?", así que hay que autorizar a
+     mano el Python del entorno:
+
+     ```bash
+     PY=$(readlink -f .venv/bin/python)
+     sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add "$PY"
+     sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp "$PY"
+     /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+     ```
+
+     Si `uv` cambia de versión de Python, la ruta cambia y hay que repetirlo. No actives
+     "Bloquear todas las conexiones entrantes". El modo invisible (*stealth*) es compatible.
+   - **Linux**: limita el puerto a tu subred, por ejemplo con
+     `sudo ufw allow from 192.168.1.0/24 to any port 8000 proto tcp`. **Ojo con Docker**: los
+     puertos publicados se saltan las reglas de `ufw`/`firewalld`, así que para restringir usa
+     `YGLASS_PUBLISH_ADDR` con la IP de la interfaz de la LAN.
+5. **Solo en redes de confianza.** Nada de redirigir el puerto en el router ni de abrirlo en
+   redes de invitados. Si el token se filtra, cámbialo en `.env`, reinicia el servicio y
+   actualiza la URL en las gafas.
+6. Si el servidor tiene que **conectarse** a otra máquina de la LAN (Ollama o PostgreSQL
+   remotos) y macOS lo bloquea, revisa Ajustes del Sistema → Privacidad y seguridad → Red local.

@@ -1,0 +1,68 @@
+# Unidad systemd de ejemplo para el servidor Y-Glasses sin Docker.
+# Ver server/README.md → "Ejecutar como servicio" → Linux con systemd.
+#
+# Supone el repo en /opt/y-glasses, propiedad de un usuario de sistema "yglasses", y el
+# entorno ya creado como ese usuario (el servicio no ejecuta uv: arranca el venv directamente,
+# así no necesita red ni escribir en el venv al arrancar):
+#
+#   sudo useradd --system --home-dir /opt/y-glasses --shell /usr/sbin/nologin yglasses
+#   sudo git clone <repo> /opt/y-glasses && sudo chown -R yglasses: /opt/y-glasses
+#   sudo -u yglasses -H sh -c 'cd /opt/y-glasses/server && uv sync --locked --no-dev --extra whisper'
+#   sudo -u yglasses cp /opt/y-glasses/server/.env.example /opt/y-glasses/server/.env   # y edítalo
+#   sudo chmod 600 /opt/y-glasses/server/.env
+#   sudo -u yglasses mkdir -p /opt/y-glasses/server/data   # tiene que existir (ReadWritePaths)
+#   sudo cp yglasses.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now yglasses
+#
+# Si cambias rutas, usuario o puerto, edita también ReadWritePaths y lo demás de abajo.
+
+[Unit]
+Description=Y-Glasses server (STT + VLM para Google Glass EE2)
+Documentation=file:///opt/y-glasses/server/README.md
+After=network-online.target
+Wants=network-online.target
+# Más de 5 fallos en 2 minutos → systemd deja de reintentar (systemctl reset-failed yglasses).
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=yglasses
+Group=yglasses
+# El servidor lee .env de la carpeta actual.
+WorkingDirectory=/opt/y-glasses/server
+ExecStart=/opt/y-glasses/server/.venv/bin/yglass-server
+Restart=on-failure
+RestartSec=5
+# uvicorn cierra ordenadamente con SIGTERM.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Estas variables pisan las de .env (el servidor no sobrescribe las ya definidas).
+Environment=PYTHONUNBUFFERED=1
+# Solo local. Para la red local: 0.0.0.0, SOLO con YGLASS_TOKEN en .env (y mejor con TLS).
+Environment=YGLASS_HOST=127.0.0.1
+Environment=YGLASS_PORT=8000
+# Modelos de Whisper en /var/cache/yglasses (CacheDirectory= lo crea con el dueño correcto).
+Environment=HF_HOME=/var/cache/yglasses/huggingface
+CacheDirectory=yglasses
+
+# Logs: van al journal (journalctl -u yglasses), que ya rota y limita el tamaño.
+
+# Endurecimiento: el proceso solo puede escribir en data/ (inventario SQLite) y en la caché.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/opt/y-glasses/server/data
+# Con GPU NVIDIA (YGLASS_WHISPER_DEVICE=cuda) quita PrivateDevices=yes.
+
+[Install]
+WantedBy=multi-user.target
