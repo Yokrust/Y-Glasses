@@ -30,6 +30,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":client"))
     implementation(project(":capture"))
+    implementation(project(":scanner"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)

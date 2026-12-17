@@ -20,3 +20,4 @@ include(":core")     // Kotlin puro: contratos, modelos del protocolo y controla
 include(":client")   // Kotlin puro: WebSocket (OkHttp) que implementa el protocolo v1
 include(":capture")  // Android: cámara (Camera2) y micrófono (AudioRecord)
 include(":app")      // Android: HUD, gestos, TTS e integración
+include(":scanner")  // Kotlin puro: lectura de QR / códigos de barras (ZXing) y clasificación

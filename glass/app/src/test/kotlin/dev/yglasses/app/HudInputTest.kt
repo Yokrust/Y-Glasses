@@ -17,6 +17,7 @@ class HudInputTest {
         assertEquals(HudAction.DOWN, HudInput.fromKeyCode(KeyEvent.KEYCODE_BACK))
         assertEquals(HudAction.BACKWARD, HudInput.fromKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(HudAction.FORWARD, HudInput.fromKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(HudAction.SCAN, HudInput.fromKeyCode(KeyEvent.KEYCODE_S))
         assertNull(HudInput.fromKeyCode(KeyEvent.KEYCODE_A))
     }
 
@@ -25,6 +26,7 @@ class HudInputTest {
         assertEquals(HudAction.DOWN, HudInput.fromGesture(Gesture.SWIPE_DOWN))
         assertEquals(HudAction.FORWARD, HudInput.fromGesture(Gesture.SWIPE_FORWARD))
         assertEquals(HudAction.BACKWARD, HudInput.fromGesture(Gesture.SWIPE_BACKWARD))
+        assertEquals(HudAction.SCAN, HudInput.fromGesture(Gesture.TWO_FINGER_TAP))
         assertNull(HudInput.fromGesture(Gesture.TAP_AND_HOLD))
         assertNull(HudInput.fromGesture(Gesture.SWIPE_UP))
     }

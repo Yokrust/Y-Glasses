@@ -32,6 +32,8 @@ data class HudScreen(
     val meta: String,
     /** Cuando cambia, el cuerpo entra con una transición; las actualizaciones parciales no la cambian. */
     val sceneKey: String,
+    /** Retícula del modo escaneo ([ScanScreen]). */
+    val reticle: Boolean = false,
 ) {
     companion object {
         const val HINT_IDLE = "Toca para preguntar"

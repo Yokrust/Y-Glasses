@@ -22,6 +22,7 @@ import dev.yglasses.app.gesture.GlassGestureDetector
 import dev.yglasses.app.gesture.HudAction
 import dev.yglasses.app.gesture.HudInput
 import dev.yglasses.app.hud.HudRenderer
+import dev.yglasses.scanner.ScanFormat
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +36,11 @@ import kotlinx.coroutines.launch
  * - Extra `server_url` para cambiar el servidor (ver [ServerSettings]).
  * - Extra `ask` para preguntar por texto, sin micrófono (pruebas por adb):
  *   `adb shell am start -n dev.yglasses/.MainActivity --es ask "¿qué estoy viendo?"`
+ * - Extra `scan` para abrir el modo escaneo de códigos (como el tap con dos dedos):
+ *   `adb shell am start -n dev.yglasses/.MainActivity --ez scan true`
+ * - Solo en debug, `scan_test_payload` (y opcional `scan_test_format`, p. ej. `EAN_13`) escanea
+ *   un código generado en memoria, porque la cámara del emulador no ve códigos reales:
+ *   `adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload 'https://example.com'"`
  */
 class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
 
@@ -62,6 +68,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
             vm.announceServer()
             requestMissingPermissions()
             applyAskExtra(intent)
+            applyScanExtras(intent)
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -75,6 +82,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         setIntent(intent)
         if (applyServerExtra(intent)) vm.announceServer()
         applyAskExtra(intent)
+        applyScanExtras(intent)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -138,6 +146,23 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         intent?.removeExtra(EXTRA_ASK) // que no se repita al recrear la actividad
     }
 
+    private fun applyScanExtras(intent: Intent?) {
+        intent ?: return
+        val payload = if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_SCAN_TEST_PAYLOAD) else null
+        if (payload != null) {
+            val format = intent.getStringExtra(EXTRA_SCAN_TEST_FORMAT)
+                ?.let { name -> ScanFormat.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+                ?: ScanFormat.QR_CODE
+            vm.startScan(testPayload = payload, testFormat = format)
+        } else if (intent.getBooleanExtra(EXTRA_SCAN, false)) {
+            vm.startScan()
+        }
+        // Que no se repitan al recrear la actividad.
+        intent.removeExtra(EXTRA_SCAN)
+        intent.removeExtra(EXTRA_SCAN_TEST_PAYLOAD)
+        intent.removeExtra(EXTRA_SCAN_TEST_FORMAT)
+    }
+
     private fun requestMissingPermissions() {
         val missing = PERMISSIONS.filterNot { granted(it) }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
@@ -171,5 +196,8 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
     private companion object {
         val PERMISSIONS = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         const val EXTRA_ASK = "ask"
+        const val EXTRA_SCAN = "scan"
+        const val EXTRA_SCAN_TEST_PAYLOAD = "scan_test_payload"
+        const val EXTRA_SCAN_TEST_FORMAT = "scan_test_format"
     }
 }
