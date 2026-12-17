@@ -1,0 +1,29 @@
+# Reglas del HUD de telemetría (YGLASS_MQTT_RULES=telemetry_rules.example.yaml).
+# Gana la PRIMERA regla cuyo `topic` case (comodines MQTT: + = un nivel, # = el resto).
+# Campos: level, title, text, unit, warn_above, alert_above, warn_below, alert_below,
+#         min_interval_s, drop. Plantillas: {topic} {last} {value} {unit} {text}.
+# Ver server/README.md, «HUD de telemetría (MQTT)».
+rules:
+  # Todo lo que se publique bajo alertas/ es una alerta (aviso superpuesto + voz en las gafas).
+  - topic: "yglass/alertas/#"
+    level: alert
+
+  # Métricas numéricas: el nivel sale del umbral.
+  - topic: "yglass/metricas/cpu"
+    title: "CPU"
+    text: "{value:.0f} %"
+    warn_above: 80
+    alert_above: 95
+  - topic: "yglass/metricas/disco/+"
+    title: "Disco {last}"
+    text: "{value:.0f} % usado"
+    warn_above: 85
+    alert_above: 95
+
+  # Estado de scripts remotos (JSON con level/title/text): sin cambios, pero más ágil que 5 s.
+  - topic: "yglass/scripts/+"
+    min_interval_s: 2
+
+  # Ruido que no debe llegar a las gafas.
+  - topic: "yglass/debug/#"
+    drop: true

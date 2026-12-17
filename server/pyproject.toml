@@ -18,6 +18,11 @@ yglass-server = "yglass_server.app:main"
 whisper = ["faster-whisper>=1.1"]
 # Inventario en PostgreSQL (YGLASS_DATABASE_URL); sin esto se usa SQLite.
 postgres = ["psycopg[binary]>=3.2"]
+# Puente MQTT del HUD de telemetría (YGLASS_MQTT_URL); sin esto la telemetría queda desactivada.
+mqtt = [
+    "aiomqtt>=2.3",
+    "pyyaml>=6",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

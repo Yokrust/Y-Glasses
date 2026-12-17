@@ -20,6 +20,7 @@ import dev.yglasses.app.scan.JpegLuminance
 import dev.yglasses.app.scan.ScanSession
 import dev.yglasses.app.scan.ScanState
 import dev.yglasses.app.scan.TestPatternFrames
+import dev.yglasses.app.telemetry.TelemetryMode
 import dev.yglasses.app.teleprompter.TeleprompterMode
 import dev.yglasses.app.tts.AndroidSpeaker
 import dev.yglasses.core.Assistant
@@ -75,6 +76,9 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     /** Modo teleprompter (deslizar hacia arriba, tecla T o extra `teleprompter`). */
     val teleprompter = TeleprompterMode.real(app, viewModelScope)
 
+    /** HUD de telemetría (alertas superpuestas y panel): conexión propia, en cualquier modo. */
+    val telemetry = TelemetryMode.real(viewModelScope) { speaker.speak(it) }
+
     private val codeScanner by lazy { CodeScanner() }
     /** Fuente de fotos de depuración (`scan_test_payload`); null = la cámara del asistente. */
     private var testFrames: TestPatternFrames? = null
@@ -113,9 +117,11 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     var micGranted = true
 
     init {
+        telemetry.start(settings.serverUrl)
         viewModelScope.launch {
             var lastPhase: Phase? = null
             live.collect { s ->
+                telemetry.onAssistant(s) // las alertas esperan a que acabe la pregunta en curso
                 if (history.observe(s, System.currentTimeMillis())) cards.value = history.cards
                 // Si empieza algo nuevo mientras se mira el historial, se vuelve al directo.
                 if (s.phase != lastPhase && s.phase in LIVE_INTERRUPTS) cursor.value = null
@@ -147,6 +153,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Aplica una acción de gesto o tecla. */
     fun onAction(action: HudAction): Effect {
+        if (telemetry.onAction(action)) return Effect.NONE // aviso a la vista (tap) o panel abierto
         if (teleprompter.active) {
             if (teleprompter.onAction(action)) (assistant as? Pausable)?.resume() // salió del modo
             return Effect.NONE
@@ -304,12 +311,14 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
             cursor.value = null
             assistantFlow.value = AppGraph.createAssistant(getApplication(), clean, speaker)
             (old as? AutoCloseable)?.close()
+            telemetry.start(clean)
         }
         return true
     }
 
     /** La app vuelve a verse: reconecta y reabre la cámara. */
     fun onForeground() {
+        telemetry.resume() // el snapshot al reconectar pone el panel al día
         if (teleprompter.active) teleprompter.onForeground() else (assistant as? Pausable)?.resume()
     }
 
@@ -323,7 +332,11 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         if (scan.state.value is ScanState.Scanning) stopScan()
         teleprompter.onBackground()
         (assistant as? Pausable)?.pause()
+        telemetry.pause()
     }
+
+    /** Mantener pulsado el touchpad o tecla M: abre / cierra el panel de telemetría. */
+    fun toggleTelemetryPanel() = telemetry.togglePanel()
 
     /** Muestra la URL activa unos segundos (al arrancar o al cambiarla). */
     fun announceServer() = showNotice("servidor: ${settings.serverUrl}", durationMs = 3_500)
@@ -345,6 +358,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         scan.stop()
         teleprompter.stop()
+        telemetry.close()
         (assistant as? AutoCloseable)?.close()
         speaker.close()
     }

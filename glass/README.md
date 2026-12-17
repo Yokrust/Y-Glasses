@@ -73,6 +73,34 @@ en un teléfono o en las gafas.
 | Deslizar adelante / atrás | → / ← | Respuesta siguiente / anterior |
 | Tap con dos dedos | S | Modo escaneo de códigos (entrar / salir) |
 | Deslizar hacia arriba | T | Teleprompter (dentro: elegir otro guion) |
+| Mantener pulsado | M | Panel de telemetría (abrir / cerrar) |
+
+## HUD de telemetría
+
+Si el servidor tiene la telemetría MQTT activada (`YGLASS_MQTT_URL`, ver `server/README.md`),
+la app abre una **conexión propia** solo para ella (`app/.../telemetry/`), que sigue viva en
+cualquier modo y se cierra en segundo plano como las demás. Al volver, el `telemetry_snapshot`
+del servidor pone el estado al día.
+
+- **Alertas** (`alert`): aviso superpuesto con borde rojo arriba del HUD, encima de cualquier
+  modo (asistente, escaneo, teleprompter, panel), con un TTS corto ("Alerta. nginx caído")
+  una sola vez. No tapan una pregunta en curso: mientras el asistente escucha o piensa, y
+  unos segundos tras la respuesta (lo que se tarda en leerla, 3–10 s), esperan en cola.
+  **Tap** reconoce la alerta (`telemetry_ack`) y se muestra la siguiente (`1/3`). Una alerta
+  que sigue activa (la CPU sigue alta) se actualiza en el aviso sin volver a sonar.
+- **Panel** (mantener pulsado el touchpad o tecla **M**): el último evento de cada tópico,
+  ordenado por tópico (las filas no bailan al llegar datos), 4 filas a la vista y el texto
+  completo de la seleccionada abajo. **Adelante / atrás** recorren, **abajo** (o mantener
+  pulsado otra vez) cierra y **tap** reconoce una alerta seleccionada. Marcas: ● `info`
+  (verde), ▲ `warn` (ámbar), ◆ alerta pendiente (rojo), ◇ alerta vista.
+
+| Alerta superpuesta | Panel |
+|---|---|
+| ![Alerta](docs/screenshots/telemetria-alerta.png) | ![Panel](docs/screenshots/telemetria-panel.png) |
+
+En el emulador: servidor con `YGLASS_MQTT_URL`, `mosquitto` en primer plano y
+`server/tools/mqtt_demo.py` (o `mosquitto_pub`); `adb shell input keyevent KEYCODE_M` abre el
+panel y `adb shell input swipe 320 180 320 180 1200` es el gesto de mantener pulsado.
 
 ## Teleprompter
 

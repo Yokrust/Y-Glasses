@@ -3,10 +3,13 @@ package dev.yglasses.client
 import dev.yglasses.core.ClientMessage
 import dev.yglasses.core.ListenMode
 import dev.yglasses.core.ServerEvent
+import dev.yglasses.core.TelemetryItem
+import dev.yglasses.core.TelemetryLevel
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -64,6 +67,7 @@ object ProtocolCodec {
         ClientMessage.ListenEnd -> bare("listen_end")
         ClientMessage.Cancel -> bare("cancel")
         ClientMessage.Ping -> bare("ping")
+        is ClientMessage.TelemetryAck -> json.encodeToString(IdWire.serializer(), IdWire("telemetry_ack", message.id))
     }
 
     /**
@@ -89,6 +93,7 @@ object ProtocolCodec {
             "ask" -> ClientMessage.Ask(json.decodeFromJsonElement<AskWire>(obj).text)
             "cancel" -> ClientMessage.Cancel
             "ping" -> ClientMessage.Ping
+            "telemetry_ack" -> ClientMessage.TelemetryAck(json.decodeFromJsonElement<IdWire>(obj).id)
             else -> null
         }
     }
@@ -130,6 +135,14 @@ object ProtocolCodec {
             }
             "error" -> json.decodeFromJsonElement<ErrorWire>(obj).let { ServerEvent.Error(it.code, it.message) }
             "pong" -> ServerEvent.Pong
+            "telemetry" -> ServerEvent.Telemetry(json.decodeFromJsonElement<TelemetryWire>(obj).toItem())
+            "telemetry_snapshot" -> ServerEvent.TelemetrySnapshot(
+                // Un evento roto no tira el snapshot entero: se salta.
+                json.decodeFromJsonElement<SnapshotWire>(obj).events.mapNotNull { element ->
+                    runCatchingDecode { json.decodeFromJsonElement<TelemetryWire>(element).toItem() }
+                },
+            )
+            "telemetry_acked" -> ServerEvent.TelemetryAcked(json.decodeFromJsonElement<IdWire>(obj).id)
             else -> null
         }
     }
@@ -169,6 +182,12 @@ object ProtocolCodec {
         )
         is ServerEvent.Error -> json.encodeToString(ErrorWire.serializer(), ErrorWire(code = event.code, message = event.message))
         ServerEvent.Pong -> bare("pong")
+        is ServerEvent.Telemetry -> json.encodeToString(TelemetryWire.serializer(), TelemetryWire.of(event.item))
+        is ServerEvent.TelemetrySnapshot -> json.encodeToString(
+            SnapshotWire.serializer(),
+            SnapshotWire(events = event.items.map { json.encodeToJsonElement(TelemetryWire.serializer(), TelemetryWire.of(it, type = null)) }),
+        )
+        is ServerEvent.TelemetryAcked -> json.encodeToString(IdWire.serializer(), IdWire("telemetry_acked", event.id))
     }
 
     // ---- utilidades ----------------------------------------------------------------------
@@ -267,3 +286,37 @@ private data class AnswerWire(
 
 @Serializable
 private data class ErrorWire(val type: String = "error", val code: String, val message: String = "")
+
+@Serializable
+private data class IdWire(val type: String, val id: String)
+
+/** Un evento de telemetría; en el snapshot va sin `type`. `acked` solo aparece si es true. */
+@Serializable
+private data class TelemetryWire(
+    val type: String? = "telemetry",
+    val id: String,
+    val topic: String = "",
+    val level: String? = null,
+    val title: String = "",
+    val text: String = "",
+    val ts: Long = 0,
+    val acked: Boolean? = null,
+) {
+    fun toItem() = TelemetryItem(id, topic, TelemetryLevel.fromWire(level), title, text, ts, acked == true)
+
+    companion object {
+        fun of(item: TelemetryItem, type: String? = "telemetry") = TelemetryWire(
+            type = type,
+            id = item.id,
+            topic = item.topic,
+            level = item.level.wire,
+            title = item.title,
+            text = item.text,
+            ts = item.ts,
+            acked = item.acked.takeIf { it },
+        )
+    }
+}
+
+@Serializable
+private data class SnapshotWire(val type: String = "telemetry_snapshot", val events: List<JsonElement> = emptyList())

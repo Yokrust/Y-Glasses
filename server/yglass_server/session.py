@@ -16,12 +16,15 @@ import uuid
 from collections import deque
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from .config import Settings
 from .hud import clean, format_for_hud
 from .stt import STT, TARGET_RATE, transcribe_partial
 from .vlm import VLM, system_prompt
+
+if TYPE_CHECKING:
+    from .telemetry import TelemetryHub
 
 log = logging.getLogger(__name__)
 
@@ -48,8 +51,10 @@ class Frame:
 
 
 class Session:
-    def __init__(self, send: SendJson, stt: STT, vlm: VLM, settings: Settings) -> None:
+    def __init__(self, send: SendJson, stt: STT, vlm: VLM, settings: Settings,
+                 telemetry: TelemetryHub | None = None) -> None:
         self.id = uuid.uuid4().hex[:8]
+        self.telemetry = telemetry  # HUD de telemetría (telemetry.py); None = desactivado
         self._send_raw = send
         self._send_lock = asyncio.Lock()
         self.stt = stt
@@ -89,7 +94,7 @@ class Session:
             "vlm": self.vlm.name,
             "vision": self.vlm.vision,
             "hud": {"max_lines": self.max_lines, "chars_per_line": self.chars_per_line},
-        }
+        } | ({"telemetry": True} if self.telemetry else {})
 
     # ---- mensajes entrantes ------------------------------------------------------------
 
@@ -171,6 +176,11 @@ class Session:
             self.memory_epoch += 1
         elif kind == "ping":
             await self.send({"type": "pong"})
+        elif kind == "telemetry_ack":
+            # Alerta vista. Sin telemetría o con un id desconocido (ya expulsado del historial),
+            # no hace nada: no es un error del cliente.
+            if self.telemetry:
+                await self.telemetry.ack(str(msg.get("id") or ""))
         else:
             await self.error("bad_message", f"Tipo de mensaje desconocido: {kind!r}")
 
