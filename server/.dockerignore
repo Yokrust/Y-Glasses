@@ -1,0 +1,36 @@
+# Contexto de `docker build` (carpeta server/). Lista blanca: solo entra lo que necesita la
+# imagen, así un secreto nuevo en server/ no acaba en una capa por descuido.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!yglass_server/
+!scripts/
+
+# Y, por si alguien amplía la lista de arriba, nunca esto:
+# secretos y configuración local
+.env
+.env.*
+**/.env
+certs/
+**/*.pem
+**/*.key
+# datos (inventario SQLite)
+data/
+**/*.db
+**/*.db-*
+# entornos y cachés
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+# modelos (Whisper / Hugging Face): van en un volumen, no en la imagen
+models/
+huggingface/
+**/*.bin
+**/*.safetensors
+**/*.onnx
+**/*.gguf

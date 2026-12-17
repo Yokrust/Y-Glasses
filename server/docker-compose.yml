@@ -1,0 +1,82 @@
+# Servidor Y-Glasses con Docker Compose. Ver README.md → "Ejecutar como servicio" → Docker.
+#
+#   mkdir -p data && cp -n .env.example .env       # y edita .env
+#   docker compose up -d --build                    # solo en 127.0.0.1:8000
+#   YGLASS_EXTRAS=whisper docker compose up -d --build
+#   docker compose --profile postgres up -d --build # con PostgreSQL (ver más abajo)
+#
+# Variables para este archivo (en el shell o en .env, que Compose también lee para esto):
+#   YGLASS_EXTRAS        extras de la imagen: "", "whisper", "whisper postgres"…
+#   YGLASS_PUBLISH_ADDR  dónde se publica el puerto: 127.0.0.1 (por defecto) o 0.0.0.0 para
+#                        la red local, SOLO con YGLASS_TOKEN en .env (y mejor con TLS).
+#   YGLASS_PUBLISH_PORT  puerto del host (8000).
+#   POSTGRES_PASSWORD    contraseña del servicio postgres (perfil "postgres").
+name: yglasses
+
+services:
+  server:
+    build:
+      context: .
+      args:
+        EXTRAS: ${YGLASS_EXTRAS:-}
+    image: yglass-server:${YGLASS_IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: false # sin .env arranca con backends mock
+    environment:
+      # Estas pisan lo que diga .env, que suele estar pensado para el Mac:
+      YGLASS_HOST: 0.0.0.0 # dentro del contenedor; la exposición la decide "ports"
+      YGLASS_PORT: "8000"
+      YGLASS_WHISPER_DEVICE: ${YGLASS_DOCKER_WHISPER_DEVICE:-auto} # "mps" no existe en Linux
+      YGLASS_INVENTORY_DB: /app/data/inventory.db
+      YGLASS_SCRIPTS_DIR: /app/scripts
+    ports:
+      - "${YGLASS_PUBLISH_ADDR:-127.0.0.1}:${YGLASS_PUBLISH_PORT:-8000}:8000"
+    volumes:
+      - ./data:/app/data # inventario SQLite (crea la carpeta antes: mkdir -p data)
+      - ./scripts:/app/scripts:ro # guiones del teleprompter
+      - models:/cache/huggingface # modelos de Whisper (se descargan la primera vez)
+      # Con YGLASS_SSL_CERTFILE/KEYFILE en .env (rutas relativas, p. ej. certs/yglass-cert.pem):
+      # - ./certs:/app/certs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false # solo si el perfil postgres está activo
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # PostgreSQL opcional para el inventario: `docker compose --profile postgres up -d`.
+  # Necesita en .env: POSTGRES_PASSWORD=… y
+  #   YGLASS_DATABASE_URL=postgresql://yglasses:<la misma contraseña>@postgres:5432/planta
+  # y la imagen con el extra postgres: YGLASS_EXTRAS="postgres" (o "whisper postgres").
+  # No publica el puerto 5432: solo lo ve el contenedor del servidor.
+  postgres:
+    image: postgres:17-alpine
+    profiles: [postgres]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: planta
+      POSTGRES_USER: yglasses
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-} # vacía → el contenedor no arranca (a propósito)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yglasses -d planta"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  models:
+  pgdata:
