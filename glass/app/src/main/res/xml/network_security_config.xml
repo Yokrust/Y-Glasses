@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Seguridad de red de Y-Glasses (Android 7+; en la Glass EE2, Android 8.1).
+  Guía, riesgos y cómo restringirlo: docs/glass-ee2-setup.md, sección "Seguridad de red".
+  Referencia: https://developer.android.com/privacy-and-security/security-config
+
+  Modo por defecto, pensado para una LAN de confianza:
+  - Tráfico en claro permitido: ws:// a la IP del Mac en la LAN es el modo normal.
+  - wss:// confía en las CAs del sistema Y en las CAs instaladas por el usuario, para que funcione
+    un certificado autofirmado del servidor instalado en la Glass. Desde Android 7 las apps NO
+    confían en CAs de usuario salvo que lo declaren, como aquí.
+
+  Este fichero sustituye a android:usesCleartextTraffic del manifiesto (que se ignora si hay
+  networkSecurityConfig).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      Para endurecerlo (recomendado cuando el servidor tenga IP o nombre fijos):
+      1. Cambia arriba cleartextTrafficPermitted a "false" y quita <certificates src="user" />.
+      2. Descomenta este bloque con tu IP o dominio. Sin <certificates src="user"/> no hace falta
+         instalar nada en la Glass: el certificado del servidor va dentro de la APK
+         (copia su CA o el propio certificado autofirmado, en PEM o DER, a
+         app/src/main/res/raw/yglasses_server.pem; el nombre del fichero es libre).
+      Ojo: domain-config compara el host de la URL tal cual; una IP es un "dominio" válido.
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">192.168.1.50</domain>
+        <trust-anchors>
+            <certificates src="@raw/yglasses_server" />
+        </trust-anchors>
+    </domain-config>
+    -->
+</network-security-config>

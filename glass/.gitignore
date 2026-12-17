@@ -5,3 +5,9 @@ local.properties
 *.iml
 .kotlin/
 captures/
+
+# Firma de release: nunca al repositorio (ver docs/glass-ee2-setup.md)
+keystore.properties
+*.jks
+*.keystore
+*.p12

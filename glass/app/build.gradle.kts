@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -24,6 +26,58 @@ android {
     }
     // Los tests JVM tocan android.util.Log (vía AndroidSpeaker no, pero por si acaso): stubs que devuelven 0.
     testOptions { unitTests.isReturnDefaultValues = true }
+
+    // Firma de release: glass/keystore.properties (gitignored) o variables de entorno YG_KEYSTORE_*.
+    // Cómo crear el keystore: docs/glass-ee2-setup.md, sección "Firma de release".
+    // Sin keystore, la release se firma con la clave debug y Gradle lo avisa (tarea warnReleaseSigning).
+    signingConfigs {
+        val props = Properties()
+        providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+            .asText.orNull?.let { props.load(it.reader()) }
+        fun setting(key: String, env: String): String? =
+            props.getProperty(key)?.takeIf { it.isNotBlank() }
+                ?: providers.environmentVariable(env).orNull?.takeIf { it.isNotBlank() }
+
+        val storePath = setting("storeFile", "YG_KEYSTORE_FILE")
+        if (storePath != null) {
+            create("release") {
+                storeFile = rootProject.file(storePath) // relativa a glass/ o absoluta
+                storePassword = setting("storePassword", "YG_KEYSTORE_PASSWORD")
+                keyAlias = setting("keyAlias", "YG_KEY_ALIAS")
+                keyPassword = setting("keyPassword", "YG_KEY_PASSWORD")
+                    ?: setting("storePassword", "YG_KEYSTORE_PASSWORD") // PKCS12: la misma
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8: reduce y ofusca código y quita recursos no usados. Reglas en proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+}
+
+// Aviso visible en cada assembleRelease (también con la caché de configuración) si se firma con la clave debug.
+val releaseSigningWarning: String? = if (android.signingConfigs.findByName("release") == null) {
+    """
+    |AVISO: la APK release está firmada con la clave DEBUG (no hay glass/keystore.properties ni YG_KEYSTORE_FILE).
+    |  Vale para probar en tus gafas, pero no para distribuirla: otra máquina tendrá otra clave debug y
+    |  no podrá actualizarla sin desinstalar. Ver docs/glass-ee2-setup.md, "Firma de release".
+    """.trimMargin()
+} else null
+val warnReleaseSigning = tasks.register("warnReleaseSigning") {
+    group = "verification"
+    description = "Avisa si la release se firma con la clave debug."
+    val message = releaseSigningWarning
+    onlyIf { message != null }
+    doLast { logger.warn(message) }
+}
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    finalizedBy(warnReleaseSigning)
 }
 
 dependencies {
