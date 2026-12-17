@@ -1,0 +1,105 @@
+# Al subir una etiqueta v* (p. ej. v0.1.0): compila con android.yml (tests incluidos) y crea una
+# GitHub Release con la APK release, su SHA-256 y el mapping de R8.
+#
+#   git tag -a v0.1.0 -m "Y-Glasses 0.1.0" && git push origin v0.1.0
+#
+# Las etiquetas con guion (v0.2.0-rc1) se publican como pre-release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
+  release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      SIGNING: ${{ needs.build.outputs.signing }}
+      CERT_SHA256: ${{ needs.build.outputs.cert-sha256 }}
+    steps:
+      - name: Versión declarada en la app
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: glass/app/build.gradle.kts
+          sparse-checkout-cone-mode: false
+
+      - name: Descargar APK release
+        uses: actions/download-artifact@v8
+        with:
+          name: apk-release
+          path: artefactos/apk-release
+
+      - name: Descargar mapping de R8
+        uses: actions/download-artifact@v8
+        with:
+          name: r8-mapping
+          path: artefactos/r8-mapping
+
+      - name: Preparar archivos
+        id: files
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' glass/app/build.gradle.kts | head -n 1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::warning title=Versión distinta::La etiqueta es $TAG pero versionName en glass/app/build.gradle.kts es $version."
+          fi
+          mkdir dist
+          apk="yglasses-$TAG.apk"
+          cp artefactos/apk-release/app-release.apk "dist/$apk"
+          cp artefactos/r8-mapping/mapping.txt "dist/yglasses-$TAG-mapping.txt"
+          (cd dist && sha256sum "$apk" > "$apk.sha256")
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - name: Notas de la release
+        env:
+          APK: ${{ steps.files.outputs.apk }}
+          VERSION: ${{ steps.files.outputs.version }}
+        run: |
+          {
+            echo "APK para Google Glass EE2 (Android 8.1, API 27). versionName de la app: \`$VERSION\`."
+            echo
+            echo '```bash'
+            echo "adb install -r -g $APK"
+            echo '```'
+            echo
+            echo "O con el script del repositorio: \`glass/tools/glass-install.sh\` (ver docs/glass-ee2-setup.md, sección 7)."
+            echo
+            if [ "$SIGNING" = "release" ]; then
+              echo "Firmada con la clave de release. Certificado SHA-256: \`$CERT_SHA256\`."
+            else
+              echo "> **Firmada con una clave debug temporal** (no había secrets de keystore en el repositorio)."
+              echo "> Sirve para probar, pero la próxima versión puede tener otra firma: entonces habrá que desinstalar antes de"
+              echo "> instalarla (\`adb uninstall dev.yglasses\`), y eso borra los ajustes de la app."
+            fi
+            echo
+            echo "\`yglasses-$TAG-mapping.txt\` sirve para desofuscar trazas de error de esta versión con \`retrace\`."
+          } > notas.md
+          cat notas.md
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Y-Glasses $TAG" \
+            --notes-file notas.md \
+            --generate-notes \
+            "${prerelease[@]}"

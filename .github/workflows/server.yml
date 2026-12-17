@@ -1,0 +1,47 @@
+# Tests del servidor Python (server/).
+# No necesita server/.env ni red hacia Gemini: sin configuración el servidor usa backends mock,
+# y faster-whisper (extra opcional "whisper") no se instala.
+name: server
+
+on:
+  push:
+    branches: ["**"] # solo ramas: las etiquetas v* las gestiona release.yml
+    paths:
+      - "server/**"
+      - ".github/workflows/server.yml"
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: pytest (Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: uv + Python 3.13
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+
+      - name: Dependencias (uv.lock, sin extras)
+        run: uv sync --locked
+
+      - name: Tests
+        run: uv run pytest
