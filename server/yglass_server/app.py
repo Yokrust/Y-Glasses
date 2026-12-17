@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 
 from . import __version__
 from .config import Settings
+from .inventory import create_router as inventory_router
 from .session import Session
 from .stt import STT, build_stt
 from .vlm import VLM, build_vlm
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
         yield
 
     app = FastAPI(title="Y-Glasses server", version=__version__, lifespan=lifespan)
+    app.include_router(inventory_router(settings))  # /api/inventory (inventory.py)
 
     @app.get("/")
     async def simulator() -> FileResponse:

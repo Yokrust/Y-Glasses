@@ -16,6 +16,8 @@ yglass-server = "yglass_server.app:main"
 
 [project.optional-dependencies]
 whisper = ["faster-whisper>=1.1"]
+# Inventario en PostgreSQL (YGLASS_DATABASE_URL); sin esto se usa SQLite.
+postgres = ["psycopg[binary]>=3.2"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

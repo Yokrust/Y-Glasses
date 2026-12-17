@@ -103,6 +103,15 @@
         <kbd>Espacio</kbd> mantener = hablar · <kbd>Enter</kbd> = preguntar · <kbd>Esc</kbd> = cancelar
       </p>
     </div>
+
+    <!-- Inventario: consulta un código como si se escaneara con las gafas (API /api/inventory). -->
+    <div class="card" id="invCard">
+      <h2>Inventario</h2>
+      <input type="text" id="invCode" placeholder="código (EAN, QR…) o búsqueda">
+      <div class="row"><button id="invGet">Consultar</button><button id="invSearch">Buscar</button></div>
+      <div id="invOut" class="sub" style="margin:8px 0 0"></div>
+      <div class="row" id="invAdj" hidden><button data-d="1">Añadir 1</button><button data-d="-1">Retirar 1</button></div>
+    </div>
   </div>
 </div>
 
@@ -289,6 +298,61 @@ document.addEventListener('keyup', (e) => {
 });
 
 connect();
+</script>
+<script>
+// Inventario (independiente del resto del simulador): GET /api/inventory/{código}, ?q= y POST adjust.
+(() => {
+  const el = (id) => document.getElementById(id);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let current = null;
+  const api = async (path, opts = {}) => {
+    const token = el('token').value.trim();
+    const headers = {'Content-Type': 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {})};
+    const r = await fetch(`/api/inventory${path}`, {...opts, headers});
+    return [r.status, await r.json().catch(() => ({}))];
+  };
+  const show = (it) => {
+    current = it;
+    const color = it.stock <= 0 ? 'var(--red)' : it.bajo_minimo ? 'var(--amber)' : '#fff';
+    const note = it.stock <= 0 ? 'agotado' : it.bajo_minimo ? `bajo mínimo (${it.stock_minimo})` : `mín. ${it.stock_minimo}`;
+    el('invOut').innerHTML = `<b style="color:#fff">${esc(it.nombre)}</b><br>Ref. ${esc(it.referencia || '–')} · ${esc(it.codigo)}<br>` +
+      `<span style="font-size:28px;color:#fff;font-weight:700">${esc(it.ubicacion || 'Sin ubicación')}</span> ` +
+      `<span style="font-size:20px;color:${color}">${it.stock}</span> <span style="color:${color}">${note}</span>`;
+    el('invAdj').hidden = false;
+  };
+  const fail = (status, body) => {
+    current = null; el('invAdj').hidden = true;
+    el('invOut').innerHTML = `<span class="bad">${status === 404 ? 'No está en el inventario' : esc(body.detail || `HTTP ${status}`)}</span>`;
+  };
+  const get = async () => {
+    const code = el('invCode').value.trim(); if (!code) return;
+    el('invOut').textContent = 'Buscando…';
+    try { const [st, b] = await api(`/${encodeURIComponent(code)}`); st === 200 ? show(b) : fail(st, b); }
+    catch (e) { fail(0, {detail: 'Sin conexión con el servidor'}); }
+  };
+  const search = async () => {
+    try {
+      const [st, b] = await api(`?q=${encodeURIComponent(el('invCode').value.trim())}`);
+      if (st !== 200) return fail(st, b);
+      current = null; el('invAdj').hidden = true;
+      el('invOut').innerHTML = b.items.length ? b.items.map((it) =>
+        `<a href="#" data-code="${esc(it.codigo)}" style="color:#ccc">${esc(it.codigo)}</a> ${esc(it.nombre)} · <b>${esc(it.ubicacion)}</b> · ${it.stock}`).join('<br>')
+        : 'Sin resultados';
+    } catch (e) { fail(0, {detail: 'Sin conexión con el servidor'}); }
+  };
+  el('invOut').addEventListener('click', (e) => {
+    const code = e.target.dataset && e.target.dataset.code;
+    if (code) { e.preventDefault(); el('invCode').value = code; get(); }
+  });
+  el('invAdj').addEventListener('click', async (e) => {
+    const d = Number(e.target.dataset.d); if (!d || !current) return;
+    const [st, b] = await api(`/${encodeURIComponent(current.codigo)}/adjust`, {method: 'POST', body: JSON.stringify({delta: d})});
+    if (st === 200) show(b); else el('invOut').insertAdjacentHTML('beforeend', `<br><span class="bad">${esc(b.detail || `HTTP ${st}`)}</span>`);
+  });
+  el('invGet').onclick = get;
+  el('invSearch').onclick = search;
+  el('invCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') get(); });
+})();
 </script>
 </body>
 </html>

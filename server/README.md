@@ -198,3 +198,118 @@ uv run pytest
 | `yglass_server/vlm.py` | Backends de visión/lenguaje + prompt del sistema |
 | `yglass_server/hud.py` | Limpieza de markdown y corte a N líneas |
 | `yglass_server/static/sim.html` | Simulador web de las gafas |
+
+## Inventario (escaneo de productos)
+
+Las gafas, en el modo escaneo (tap con dos dedos), consultan el inventario al leer un código de
+producto: EAN/UPC, o un QR / Data Matrix / Code 128 con un texto corto que no sea una URL ni
+una configuración de Y-Glasses. Muestran una ficha con el nombre, la referencia, la
+**ubicación en grande** y el stock (ámbar si está bajo el mínimo, rojo si está agotado) y
+permiten ajustar el stock de uno en uno. Código: `yglass_server/inventory.py`.
+
+![Ficha del inventario en el HUD](../glass/docs/screenshots/inventario-retirar.png)
+
+### API REST
+
+La URL se deriva de la del WebSocket: `ws://host:8000/ws` → `http://host:8000/api/inventory`
+(`wss` → `https`). Mismo token que el WebSocket: `?token=` o `Authorization: Bearer <token>`
+(las gafas usan la cabecera); sin `YGLASS_TOKEN`, abierta.
+
+| Método y ruta | Respuesta |
+|---|---|
+| `GET /api/inventory/{código}` | Ficha, o 404 `{"detail": "No está en el inventario"}` |
+| `POST /api/inventory/{código}/adjust` con `{"delta": -1}` | Ficha actualizada. 404 si no existe; 409 `{"detail": "Stock insuficiente: hay 0 y se piden 1", "stock": 0}` si quedaría negativo; 422 si `delta` es 0, no es entero o pasa de ±100000 |
+| `GET /api/inventory?q=texto&limit=20` | `{"items": [ficha, …]}`: busca en código, nombre, referencia y ubicación (sin `q`, los primeros por código) |
+
+Ficha: `codigo`, `nombre`, `referencia`, `ubicacion`, `stock`, `stock_minimo`, `notas`,
+`actualizado` (ISO 8601 UTC) y `bajo_minimo` (`stock < stock_minimo`). Los códigos de texto
+pueden llevar `/` (codificado como `%2F`). Un UPC-A de 12 dígitos encuentra también el EAN-13
+equivalente (`0` + UPC) y al revés. El ajuste es atómico: dos gafas retirando a la vez nunca
+dejan el stock en negativo.
+
+```bash
+curl http://127.0.0.1:8000/api/inventory/2020000000020
+curl -X POST http://127.0.0.1:8000/api/inventory/2020000000020/adjust \
+     -H 'Content-Type: application/json' -d '{"delta": -1}'
+curl 'http://127.0.0.1:8000/api/inventory?q=rodamiento'
+```
+
+### Base de datos
+
+| Variable | Por defecto | Qué hace |
+|---|---|---|
+| `YGLASS_INVENTORY_DB` | `server/data/inventory.db` | Archivo SQLite (se crea con la tabla al primer uso; `data/` está en `.gitignore`) |
+| `YGLASS_DATABASE_URL` | — | Si se define, PostgreSQL en lugar de SQLite: `postgresql://usuario:clave@host:5432/planta`. Necesita `uv sync --extra postgres` (psycopg 3) |
+
+La base de datos se abre en la primera petición; si no se puede (PostgreSQL caído, sin
+psycopg), la API responde 503 con el motivo y el resto del servidor sigue funcionando.
+La tabla `inventory` se crea si no existe:
+
+```sql
+CREATE TABLE inventory (
+    codigo TEXT PRIMARY KEY, nombre TEXT NOT NULL, referencia TEXT NOT NULL DEFAULT '',
+    ubicacion TEXT NOT NULL DEFAULT '', stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    stock_minimo INTEGER NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),
+    notas TEXT NOT NULL DEFAULT '', actualizado TEXT NOT NULL
+);
+```
+
+Para leer un inventario que ya existe en PostgreSQL con otras columnas, lo más sencillo es una
+base propia de Y-Glasses con una vista llamada `inventory` que renombre las columnas (las
+lecturas funcionan con cualquier vista; para ajustar el stock la vista tiene que ser
+actualizable o llevar un `INSTEAD OF UPDATE`). `actualizado` puede ser `timestamptz`.
+
+### Cargar datos
+
+```bash
+uv run python tools/inventory_seed.py                    # 20 productos de ejemplo → data/inventory.db
+uv run python tools/inventory_seed.py mis_productos.csv  # tu CSV (añade o actualiza por código)
+uv run python tools/inventory_seed.py mis.csv --replace  # borra antes todo el inventario
+uv run python tools/inventory_seed.py --db /ruta/otra.db
+YGLASS_DATABASE_URL=postgresql://yglass:clave@localhost/planta \
+    uv run --extra postgres python tools/inventory_seed.py mis.csv
+```
+
+CSV en UTF-8 con cabecera, separado por `,` o `;` (el de Excel en español): `codigo` y
+`nombre` obligatorias; `referencia`, `ubicacion`, `stock`, `stock_minimo` y `notas`
+opcionales. Avisa (sin pararse) de los EAN/UPC con el dígito de control mal. Ojo: volver a
+cargar un CSV pisa el stock con el del CSV.
+
+Los datos de ejemplo (`tools/inventory_sample.csv`: tornillería, rodamientos, filtros y cables)
+usan EAN-13 con prefijo **20–29**, el rango GS1 reservado para uso interno, así que no
+coinciden con productos reales. Casos útiles para probar:
+
+| Código | Producto | Caso |
+|---|---|---|
+| `2010000000014` | Tornillo DIN 933 M8×30 | stock normal (240, mín. 100) |
+| `2020000000020` | Rodamiento 6205-2RS | bajo el mínimo (7, mín. 10) |
+| `2010000000052` | Tornillo autorroscante 4,2×19 | agotado (0) |
+| `YG-KIT-0001` | Kit bomba P-101 | código de texto (QR / Data Matrix) |
+| `2990000000019` | — | no está en el inventario |
+
+### En las gafas
+
+Al leer un código de producto: "Buscando…" y después la ficha; el TTS dice el nombre y la
+ubicación ("Rodamiento rígido de bolas 6205-2RS. Ubicación B 02 2."). Si no existe, "No está
+en el inventario"; sin conexión, "Sin conexión con el servidor" y **tap para reintentar**.
+
+Ajustar el stock pide dos pasos, para que un roce del touchpad no cambie nada:
+
+1. **Deslizar adelante** (→ en el emulador) selecciona **Retirar 1**; **deslizar atrás** (←),
+   **Añadir 1**. La opción elegida se resalta en ámbar. No se envía nada todavía.
+2. **Tap** confirma (`POST adjust`): aviso "Retirado 1 · quedan 6" y la voz dice "Quedan 6".
+   **Deslizar abajo** quita la selección; la selección caduca sola a los 8 s.
+
+Sin selección, el tap escanea otro código y deslizar abajo sale del modo escaneo, como siempre.
+Con stock 0 no se puede seleccionar "Retirar 1". Si otro operario ha vaciado el stock mientras
+tanto, el servidor responde 409 y la ficha se actualiza con el stock real.
+
+Prueba en el emulador sin códigos reales (solo en compilaciones debug):
+
+```bash
+adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload 2020000000020 --es scan_test_format EAN_13"
+adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload YG-KIT-0001 --es scan_test_format DATA_MATRIX"
+```
+
+En el simulador web (`/`), la tarjeta **Inventario** consulta un código, busca por texto y
+ajusta el stock, con el token del campo de la tarjeta Servidor.
