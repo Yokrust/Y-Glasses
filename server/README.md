@@ -38,6 +38,14 @@ cp .env.example .env   # y edita GEMINI_API_KEY
 uv run yglass-server
 ```
 
+**Fallback (opcional).** Con `YGLASS_GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite`, si el modelo
+principal no empieza a responder en `YGLASS_VLM_HEDGE_MS` (1200 ms) se lanza el fallback en
+paralelo y gana el primero que emita; con un 429 (cuota), 5xx o timeout se pasa al fallback al
+momento. `answer.model` dice cuál respondió. Ojo: cada fallback lanzado es una petición más a la
+API. En las pruebas (dic. 2026) el fallback se lanzó en 8 de 15 preguntas con 1200 ms y casi
+nunca ganó (`3.5-flash-lite` tiene una mediana de ~1,8 s frente a ~1,2 s); su valor real es
+cubrir los 429/503. Subir `YGLASS_VLM_HEDGE_MS` a ~2500 lo reserva para la cola lenta.
+
 ### Para que las gafas (u otro dispositivo) se conecten
 
 Por defecto solo escucha en `127.0.0.1`. Para la red local, abre el puerto **con token**:
