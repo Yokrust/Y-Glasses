@@ -17,6 +17,7 @@ import dev.yglasses.app.scan.JpegLuminance
 import dev.yglasses.app.scan.ScanSession
 import dev.yglasses.app.scan.ScanState
 import dev.yglasses.app.scan.TestPatternFrames
+import dev.yglasses.app.teleprompter.TeleprompterMode
 import dev.yglasses.app.tts.AndroidSpeaker
 import dev.yglasses.core.Assistant
 import dev.yglasses.core.HudState
@@ -67,6 +68,9 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     private var noticeJob: Job? = null
     private var lastIdleDownAt = 0L
     private var pendingAsk: String? = null
+
+    /** Modo teleprompter (deslizar hacia arriba, tecla T o extra `teleprompter`). */
+    val teleprompter = TeleprompterMode.real(app, viewModelScope)
 
     private val codeScanner by lazy { CodeScanner() }
     /** Fuente de fotos de depuración (`scan_test_payload`); null = la cámara del asistente. */
@@ -127,6 +131,14 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Aplica una acción de gesto o tecla. */
     fun onAction(action: HudAction): Effect {
+        if (teleprompter.active) {
+            if (teleprompter.onAction(action)) (assistant as? Pausable)?.resume() // salió del modo
+            return Effect.NONE
+        }
+        if (action == HudAction.TELEPROMPTER) {
+            startTeleprompter(null)
+            return Effect.NONE
+        }
         if (action == HudAction.SCAN) {
             if (scan.active) stopScan() else startScan()
             return Effect.NONE
@@ -153,7 +165,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 cursor.value = CardNav.forward(cursor.value, cards.value.size, liveShowsNewest)
             }
 
-            HudAction.SCAN -> Unit // ya tratado arriba
+            HudAction.SCAN, HudAction.TELEPROMPTER -> Unit // ya tratados arriba
 
             HudAction.DOWN -> {
                 if (cursor.value != null) {
@@ -172,6 +184,22 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return Effect.NONE
+    }
+
+    // ── Modo teleprompter ─────────────────────────────────────────────────────
+
+    /**
+     * Entra en el teleprompter con el guion [scriptId] (null = elegir de la lista). El asistente
+     * se pausa (suelta cámara, micro y conexión) hasta salir del modo.
+     */
+    fun startTeleprompter(scriptId: String?) {
+        if (scan.active) stopScan()
+        cursor.value = null
+        pendingAsk = null
+        assistant.cancel()
+        speaker.stop()
+        (assistant as? Pausable)?.pause()
+        teleprompter.start(settings.serverUrl, scriptId)
     }
 
     // ── Modo escaneo ──────────────────────────────────────────────────────────
@@ -265,7 +293,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
 
     /** La app vuelve a verse: reconecta y reabre la cámara. */
     fun onForeground() {
-        (assistant as? Pausable)?.resume()
+        if (teleprompter.active) teleprompter.onForeground() else (assistant as? Pausable)?.resume()
     }
 
     /**
@@ -276,6 +304,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         pendingAsk = null
         // Sin cámara no hay nada que buscar; un código ya encontrado se queda en pantalla.
         if (scan.state.value is ScanState.Scanning) stopScan()
+        teleprompter.onBackground()
         (assistant as? Pausable)?.pause()
     }
 
@@ -298,6 +327,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         scan.stop()
+        teleprompter.stop()
         (assistant as? AutoCloseable)?.close()
         speaker.close()
     }

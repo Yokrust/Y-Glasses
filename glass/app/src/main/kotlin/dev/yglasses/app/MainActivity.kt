@@ -22,6 +22,7 @@ import dev.yglasses.app.gesture.GlassGestureDetector
 import dev.yglasses.app.gesture.HudAction
 import dev.yglasses.app.gesture.HudInput
 import dev.yglasses.app.hud.HudRenderer
+import dev.yglasses.app.teleprompter.TeleprompterView
 import dev.yglasses.scanner.ScanFormat
 import kotlinx.coroutines.launch
 
@@ -41,6 +42,11 @@ import kotlinx.coroutines.launch
  * - Solo en debug, `scan_test_payload` (y opcional `scan_test_format`, p. ej. `EAN_13`) escanea
  *   un código generado en memoria, porque la cámara del emulador no ve códigos reales:
  *   `adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload 'https://example.com'"`
+ * - Extra `teleprompter` para abrir el teleprompter con un guion (`--es teleprompter <id>`) o con
+ *   la lista (`--ez teleprompter true`), como deslizar hacia arriba o la tecla T.
+ * - Solo en debug, `teleprompter_partial` simula una transcripción parcial del servidor, porque
+ *   el micro del emulador no capta voz:
+ *   `adb shell "am start -n dev.yglasses/.MainActivity --es teleprompter_partial 'afloja la tapa'"`
  */
 class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
 
@@ -48,6 +54,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
     private lateinit var binding: ActivityMainBinding
     private lateinit var renderer: HudRenderer
     private lateinit var gestures: GlassGestureDetector
+    private lateinit var teleprompterView: TeleprompterView
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { updatePermissionWarning() }
@@ -58,6 +65,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         setContentView(binding.root)
         renderer = HudRenderer(binding)
         gestures = GlassGestureDetector(this, this)
+        teleprompterView = TeleprompterView(this).also(binding.root::addView)
 
         // FLAG_KEEP_SCREEN_ON solo actúa mientras la ventana es visible: en segundo plano no gasta.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -69,10 +77,16 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
             requestMissingPermissions()
             applyAskExtra(intent)
             applyScanExtras(intent)
+            applyTeleprompterExtras(intent)
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.screen.collect { renderer.render(it) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.teleprompter.screen.collect { teleprompterView.render(it) }
             }
         }
     }
@@ -83,6 +97,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         if (applyServerExtra(intent)) vm.announceServer()
         applyAskExtra(intent)
         applyScanExtras(intent)
+        applyTeleprompterExtras(intent)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -99,6 +114,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
 
     override fun onStop() {
         renderer.stop()
+        teleprompterView.stop()
         // Una recreación por cambio de configuración no es "salir": no se suelta nada.
         if (!isChangingConfigurations) vm.onBackground()
         super.onStop()
@@ -163,6 +179,20 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         intent.removeExtra(EXTRA_SCAN_TEST_FORMAT)
     }
 
+    private fun applyTeleprompterExtras(intent: Intent?) {
+        intent ?: return
+        val id = intent.getStringExtra(EXTRA_TELEPROMPTER)
+        if (id != null) {
+            vm.startTeleprompter(id.takeUnless { it.isBlank() || it == "lista" })
+        } else if (intent.getBooleanExtra(EXTRA_TELEPROMPTER, false)) {
+            vm.startTeleprompter(null)
+        }
+        if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_TELEPROMPTER_PARTIAL)?.let { vm.teleprompter.injectPartial(it) }
+        // Que no se repitan al recrear la actividad.
+        intent.removeExtra(EXTRA_TELEPROMPTER)
+        intent.removeExtra(EXTRA_TELEPROMPTER_PARTIAL)
+    }
+
     private fun requestMissingPermissions() {
         val missing = PERMISSIONS.filterNot { granted(it) }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
@@ -199,5 +229,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         const val EXTRA_SCAN = "scan"
         const val EXTRA_SCAN_TEST_PAYLOAD = "scan_test_payload"
         const val EXTRA_SCAN_TEST_FORMAT = "scan_test_format"
+        const val EXTRA_TELEPROMPTER = "teleprompter"
+        const val EXTRA_TELEPROMPTER_PARTIAL = "teleprompter_partial"
     }
 }

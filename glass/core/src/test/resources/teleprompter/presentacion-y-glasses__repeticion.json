@@ -1,0 +1,458 @@
+{
+ "script": {
+  "id": "presentacion-y-glasses",
+  "title": "Presentación de Y-Glasses",
+  "paragraphs": [
+   {
+    "text": "Buenos días a todos y gracias por venir.",
+    "heading": false
+   },
+   {
+    "text": "Hoy os quiero enseñar Y-Glasses, un proyecto que convierte unas gafas Google Glass en un asistente con inteligencia artificial.",
+    "heading": false
+   },
+   {
+    "text": "La idea es sencilla. Las gafas ven lo mismo que tú y escuchan lo que les preguntas. Un servidor en la red local transcribe la voz, entiende la imagen y devuelve una respuesta corta que aparece delante de tu ojo.",
+    "heading": false
+   },
+   {
+    "text": "¿Para qué sirve? Para tener las manos libres. Un técnico puede consultar un manual mientras repara una máquina, y alguien que da una charla, como yo ahora mismo, puede leer su guion sin mirar al suelo.",
+    "heading": false
+   },
+   {
+    "text": "De hecho, este texto lo estoy leyendo en las propias gafas. El teleprompter escucha mi voz y avanza solo, al ritmo al que hablo. Si me salto una frase, me encuentra; si me paro, me espera.",
+    "heading": false
+   },
+   {
+    "text": "Todo funciona con piezas abiertas y baratas: unas gafas de segunda mano, un portátil y modelos que se pueden ejecutar en casa.",
+    "heading": false
+   },
+   {
+    "text": "Muchas gracias. Ahora, si queréis, podéis probarlas vosotros.",
+    "heading": false
+   }
+  ]
+ },
+ "scenario": "repeticion",
+ "voice": "Mónica",
+ "model": "base",
+ "window_ms": 4000,
+ "interval_ms": 800,
+ "audio_ms": 55327,
+ "partials": [
+  {
+   "t_ms": 800,
+   "text": "Bueno, ch...",
+   "truth": 1,
+   "stt_ms": 878
+  },
+  {
+   "t_ms": 1600,
+   "text": "Buenos días a todos y gracias.",
+   "truth": 5,
+   "stt_ms": 805
+  },
+  {
+   "t_ms": 2400,
+   "text": "Buenos días a todos y gracias por venir.",
+   "truth": 8,
+   "stt_ms": 874
+  },
+  {
+   "t_ms": 3200,
+   "text": "Buenos días a todos y gracias por venir. Hoy os quiero en-",
+   "truth": 10,
+   "stt_ms": 772
+  },
+  {
+   "t_ms": 4000,
+   "text": "Buenos días a todos y gracias por venir. Hoy os quiero enseñar y griega gl...",
+   "truth": 12,
+   "stt_ms": 907
+  },
+  {
+   "t_ms": 4800,
+   "text": "Gracias a todos y gracias por venir. Hoy os quiero enseñar y griega glases, un...",
+   "truth": 14,
+   "stt_ms": 843
+  },
+  {
+   "t_ms": 5600,
+   "text": "Gracias por venir. Hoy os quiero enseñar y griega glaces, un proyecto que convierte en el",
+   "truth": 16,
+   "stt_ms": 1340
+  },
+  {
+   "t_ms": 6400,
+   "text": "Hoy os quiero enseñar y griega glases, un proyecto que convierte unas gafas...",
+   "truth": 19,
+   "stt_ms": 2024
+  },
+  {
+   "t_ms": 7200,
+   "text": "La señora Ygriega Glasses, un proyecto que convierte unas gafas Google Glass en una...",
+   "truth": 23,
+   "stt_ms": 1734
+  },
+  {
+   "t_ms": 8000,
+   "text": "Gracias, un proyecto que convierte unas gafas Google Glass en un asistente con Intel.",
+   "truth": 25,
+   "stt_ms": 852
+  },
+  {
+   "t_ms": 8800,
+   "text": "El proyecto que convierte unas gafas google glass en un asistente con inteligencia artific...",
+   "truth": 26,
+   "stt_ms": 3008
+  },
+  {
+   "t_ms": 9600,
+   "text": "Hártete unas gafas Google Glass en un asistente con inteligencia artificial.",
+   "truth": 27,
+   "stt_ms": 1445
+  },
+  {
+   "t_ms": 10400,
+   "text": "Vúguel glass en un asistente con inteligencia artificial. La idea es sencillo.",
+   "truth": 30,
+   "stt_ms": 964
+  },
+  {
+   "t_ms": 11200,
+   "text": "Sistente con inteligencia artificial. La idea es sencilla. La idea...",
+   "truth": 31,
+   "stt_ms": 4094
+  },
+  {
+   "t_ms": 12000,
+   "text": "La ligencia artificial. La idea es sencilla. La idea es sencilla.",
+   "truth": 31,
+   "stt_ms": 3567
+  },
+  {
+   "t_ms": 12800,
+   "text": "La idea es sencilla, la idea es sencilla, las gafas...",
+   "truth": 35,
+   "stt_ms": 1848
+  },
+  {
+   "t_ms": 13600,
+   "text": "La idea es sencilla. La idea es sencilla. Las gafas ven lo mismo que tú y es...",
+   "truth": 39,
+   "stt_ms": 4031
+  },
+  {
+   "t_ms": 14400,
+   "text": "La idea es sencilla, las gafas ven lo mismo que tú y escuchan lo que les...",
+   "truth": 42,
+   "stt_ms": 1703
+  },
+  {
+   "t_ms": 15200,
+   "text": "La verdad es sencilla, las gafas ven lo mismo que tú y escuchan lo que les preguntas.",
+   "truth": 45,
+   "stt_ms": 1656
+  },
+  {
+   "t_ms": 16000,
+   "text": "Las gafas ven lo mismo que tú y escuchan lo que les preguntas, un servidor en la r...",
+   "truth": 48,
+   "stt_ms": 3202
+  },
+  {
+   "t_ms": 16800,
+   "text": "En lo mismo que tú y escuchan lo que les preguntas, un servidor en la reglocal transcre...",
+   "truth": 50,
+   "stt_ms": 1505
+  },
+  {
+   "t_ms": 17600,
+   "text": "Escuchan lo que les preguntas, un servidor en la reglocal transcribe la voz.",
+   "truth": 53,
+   "stt_ms": 965
+  },
+  {
+   "t_ms": 18400,
+   "text": "Preguntas, un servidor en la reglocal transcribe la voz, entiende la imagen...",
+   "truth": 57,
+   "stt_ms": 906
+  },
+  {
+   "t_ms": 19200,
+   "text": "Un servidor en la red local transcribe la voz, entiende la imagen y devuelve una resta.",
+   "truth": 59,
+   "stt_ms": 1116
+  },
+  {
+   "t_ms": 20000,
+   "text": "Enciende la imagen y devuelve una respuesta corta que...",
+   "truth": 62,
+   "stt_ms": 985
+  },
+  {
+   "t_ms": 20800,
+   "text": "Viva la voz, entiende la imagen y devuelve una respuesta corta que aparece delante de...",
+   "truth": 64,
+   "stt_ms": 1233
+  },
+  {
+   "t_ms": 21600,
+   "text": "Entiende la imagen y devuelve una respuesta corta que aparece delante de tu ojo.",
+   "truth": 67,
+   "stt_ms": 1095
+  },
+  {
+   "t_ms": 22400,
+   "text": "y devuelve una respuesta corta que aparece delante de tu ojo. ¿Para qué sirve?",
+   "truth": 69,
+   "stt_ms": 978
+  },
+  {
+   "t_ms": 23200,
+   "text": "Puesa corta que aparece delante de tu jejo. Para que sirve, para tener las más...",
+   "truth": 73,
+   "stt_ms": 811
+  },
+  {
+   "t_ms": 24000,
+   "text": "Parece delante de tu ojo. Para que sirve, para tener las manos libres.",
+   "truth": 76,
+   "stt_ms": 1002
+  },
+  {
+   "t_ms": 24800,
+   "text": "¡Tú, tu ojo! Para que sirve, para tener las manos libres, un técnico puede...",
+   "truth": 78,
+   "stt_ms": 697
+  },
+  {
+   "t_ms": 25600,
+   "text": "Para que sirve, para tener las manos libres, un técnico puede consultar un mano.",
+   "truth": 80,
+   "stt_ms": 684
+  },
+  {
+   "t_ms": 26400,
+   "text": "Para tener las manos libres, un técnico puede consultar un manual mientras repare...",
+   "truth": 82,
+   "stt_ms": 627
+  },
+  {
+   "t_ms": 27200,
+   "text": "En los libres, un técnico puede consultar un manual mientras repara una máquina.",
+   "truth": 85,
+   "stt_ms": 706
+  },
+  {
+   "t_ms": 28000,
+   "text": "Un técnico puede consultar un manual mientras repara una máquina, y alguien queda...",
+   "truth": 89,
+   "stt_ms": 626
+  },
+  {
+   "t_ms": 28800,
+   "text": "de consultar un manual mientras repara una máquina, y alguien queda una charla con...",
+   "truth": 91,
+   "stt_ms": 572
+  },
+  {
+   "t_ms": 29600,
+   "text": "No lo lo sé.",
+   "truth": 94,
+   "stt_ms": 465
+  },
+  {
+   "t_ms": 30400,
+   "text": "para una máquina, y alguien que da una charla, como yo ahora mismo, puede leer.",
+   "truth": 98,
+   "stt_ms": 522
+  },
+  {
+   "t_ms": 31200,
+   "text": "Y alguien que da una charla, como yo ahora mismo, puede leer su guión sin mirar al...",
+   "truth": 101,
+   "stt_ms": 525
+  },
+  {
+   "t_ms": 32000,
+   "text": "una charla, como yo ahora mismo, puede leer su guión sin mirar al suelo.",
+   "truth": 103,
+   "stt_ms": 548
+  },
+  {
+   "t_ms": 32800,
+   "text": "como yo ahora mismo, puede leer su guión sin mirar al suelo. De hecho, es...",
+   "truth": 105,
+   "stt_ms": 743
+  },
+  {
+   "t_ms": 33600,
+   "text": "Pueden leer su guión sin mirar al suelo. De hecho, este texto lo estoy...",
+   "truth": 108,
+   "stt_ms": 798
+  },
+  {
+   "t_ms": 34400,
+   "text": "y subíon sin mirar al suelo. De hecho, este texto lo estoy leyendo en las prop...",
+   "truth": 111,
+   "stt_ms": 968
+  },
+  {
+   "t_ms": 35200,
+   "text": "de hecho, este texto lo estoy leyendo en las propias gafas.",
+   "truth": 113,
+   "stt_ms": 1544
+  },
+  {
+   "t_ms": 36000,
+   "text": "En de hecho, este texto lo estoy leyendo en las propias gafas, el telepromp...",
+   "truth": 115,
+   "stt_ms": 768
+  },
+  {
+   "t_ms": 36800,
+   "text": "Este texto lo estoy leyendo en las propias gafas, el teleprompter escucha mi voz y...",
+   "truth": 117,
+   "stt_ms": 642
+  },
+  {
+   "t_ms": 37600,
+   "text": "y leyendo en las propias gafas, el teleprompter escucha mi voz y avanza solo.",
+   "truth": 120,
+   "stt_ms": 660
+  },
+  {
+   "t_ms": 38400,
+   "text": "¡Pues, guapias gafas! El teleprompter escucha mi voz y avanza solo, al ritmo al que...",
+   "truth": 123,
+   "stt_ms": 680
+  },
+  {
+   "t_ms": 39200,
+   "text": "El teleprompter escuts a mi voz y avanza solo, al ritmo al que hablo, sí.",
+   "truth": 126,
+   "stt_ms": 657
+  },
+  {
+   "t_ms": 40000,
+   "text": "Tuer escucha mi voz y avanza solo, al ritmo al que hablo, si me salto una frase.",
+   "truth": 130,
+   "stt_ms": 620
+  },
+  {
+   "t_ms": 40800,
+   "text": "Y avanza solo, al ritmo al que hablo. Si me salto una frase, me ecu...",
+   "truth": 133,
+   "stt_ms": 624
+  },
+  {
+   "t_ms": 41600,
+   "text": "Al ritmo al que hablo, si me salto una frase, me de cuenta, si me...",
+   "truth": 135,
+   "stt_ms": 659
+  },
+  {
+   "t_ms": 42400,
+   "text": "Me hablo. Si me salto una frase, me de cuenta, si me paro, me...",
+   "truth": 138,
+   "stt_ms": 707
+  },
+  {
+   "t_ms": 43200,
+   "text": "Me salto una frase, me encuentra, sí me paro, me espera.",
+   "truth": 139,
+   "stt_ms": 745
+  },
+  {
+   "t_ms": 44000,
+   "text": "Me dé cuenta, sí me paro, me espera. Todo funciona con pie...",
+   "truth": 142,
+   "stt_ms": 999
+  },
+  {
+   "t_ms": 44800,
+   "text": "Entra, sí me paro, me espera. Todo funciona con piezas abiertas y va a...",
+   "truth": 143,
+   "stt_ms": 753
+  },
+  {
+   "t_ms": 45600,
+   "text": "Me paro, me espera. Todo funciona con piezas abiertas y baratas, una...",
+   "truth": 146,
+   "stt_ms": 650
+  },
+  {
+   "t_ms": 46400,
+   "text": "Pera. Todo funciona con piezas abiertas y baratas, unas gafas de según...",
+   "truth": 149,
+   "stt_ms": 609
+  },
+  {
+   "t_ms": 47200,
+   "text": "Esto funciona con piezas abiertas y baratas, unas gafas de segunda mano, un...",
+   "truth": 152,
+   "stt_ms": 589
+  },
+  {
+   "t_ms": 48000,
+   "text": "Las paredes abiertas y baratas, unas gafas de segunda mano, un portátil y modelo...",
+   "truth": 155,
+   "stt_ms": 546
+  },
+  {
+   "t_ms": 48800,
+   "text": "Tratas, unas gafas de segunda mano, un portátil y modelos que se pueden ejercer.",
+   "truth": 158,
+   "stt_ms": 522
+  },
+  {
+   "t_ms": 49600,
+   "text": "Las gafas de segunda mano, un portátil y modelos que se pueden ejecutar en casa.",
+   "truth": 160,
+   "stt_ms": 532
+  },
+  {
+   "t_ms": 50400,
+   "text": "En la mano, un portátil y modelos que se pueden ejecutar en casa. Muchas gracias.",
+   "truth": 161,
+   "stt_ms": 581
+  },
+  {
+   "t_ms": 51200,
+   "text": "Reportátil y modelos que se pueden ejecutar en casa. Muchas gracias.",
+   "truth": 163,
+   "stt_ms": 586
+  },
+  {
+   "t_ms": 52000,
+   "text": "los que se pueden ejecutar en casa. Muchas gracias, ahora sí que...",
+   "truth": 165,
+   "stt_ms": 714
+  },
+  {
+   "t_ms": 52800,
+   "text": "recutar en casa. Muchas gracias. Ahora, si queréis, podéis...",
+   "truth": 167,
+   "stt_ms": 615
+  },
+  {
+   "t_ms": 53600,
+   "text": "Muchas gracias, ahora, si queréis, podéis probar las vo...",
+   "truth": 168,
+   "stt_ms": 553
+  },
+  {
+   "t_ms": 54400,
+   "text": "Gracias, ahora, si queréis, podéis probar las vosotros.",
+   "truth": 169,
+   "stt_ms": 551
+  },
+  {
+   "t_ms": 55200,
+   "text": "Ahora, si queréis, podéis probar las vosotros.",
+   "truth": 169,
+   "stt_ms": 557
+  }
+ ]
+}

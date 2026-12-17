@@ -166,7 +166,8 @@ sin recompilar la configuración: un `X509TrustManager` en OkHttp construido a p
 | `YGLASS_HUD_MAX_LINES` | `3` | |
 | `YGLASS_HUD_CHARS_PER_LINE` | `34` | |
 | `YGLASS_FRAME_MAX_AGE_S` | `10` | imágenes más viejas no se usan |
-| `YGLASS_TOKEN` | — | si se define, `/ws` exige `?token=` |
+| `YGLASS_TOKEN` | — | si se define, `/ws` exige `?token=` (y `/api/scripts`, `?token=` o `Authorization: Bearer`) |
+| `YGLASS_SCRIPTS_DIR` | `server/scripts/` | guiones `.md` / `.txt` del teleprompter |
 | `YGLASS_HOST` / `YGLASS_PORT` | `127.0.0.1` / `8000` | |
 
 ## Simulador
@@ -174,6 +175,22 @@ sin recompilar la configuración: un `X509TrustManager` en OkHttp construido a p
 `http://127.0.0.1:8000/` simula las gafas con la webcam y el micro del ordenador:
 HUD real de 640×360 con fondo negro, mantener **Espacio** para hablar, **Esc** para cancelar,
 voz con la síntesis del navegador y medición de latencia extremo a extremo (objetivo < 1,5 s).
+
+**Teleprompter** (tarjeta "Teleprompter" o tecla **T**): elige un guion de `/api/scripts` y el
+HUD lo va avanzando según la voz, con el micro transmitiendo sin parar y transcripción parcial
+(ver `docs/protocolo.md`). **Espacio** pausa, **← / →** mueven una frase, **↑** vuelve a la
+lista y **Esc** sale. Para probarlo sin hablar: "Audio como micro" reproduce un archivo de audio
+en tiempo real como si fuera el micrófono (por ejemplo, un guion leído con
+`say -v Mónica -r 160 -f guion.txt -o guion.wav --file-format=WAVE --data-format=LEI16@16000`),
+y "simular parcial" aplica un texto como si lo hubiera transcrito el servidor. El seguimiento
+del simulador es un port a JS de `ReadingTracker` de `:core`, con los mismos parámetros.
+
+## Teleprompter
+
+Guiones de ejemplo en `scripts/` (un procedimiento técnico y una presentación corta). Para
+añadir uno, copia un `.md` o `.txt` a `YGLASS_SCRIPTS_DIR`: se lee en cada petición. Con
+Whisper conviene `YGLASS_STT=faster-whisper` y `base` en CPU: cada parcial de 4 s tarda
+~0,4–0,5 s con la máquina tranquila (`tools/bench_partial.py`).
 
 ## Tests
 
@@ -186,6 +203,7 @@ uv run pytest
 | Script | Qué mide |
 |---|---|
 | `tools/bench_stt.py` | WER y latencia de Whisper con frases cortas generadas con `say` (voces es_ES y es_MX), por modelo y con/sin `initial_prompt`. No descarga modelos salvo con `--allow-download`. |
+| `tools/bench_partial.py` | Latencia de los parciales del teleprompter (guiones leídos con `say`, ventana e intervalo como el servidor) y, con `--fixtures`, los datos de prueba de `ReadingTracker` en `glass/core`. |
 | `tools/bench_vlm.py` | Latencia extremo a extremo de un servidor arrancado (`ask` + imagen): mediana, p90 y qué modelo respondió. Cada pregunta es una petición al VLM. |
 
 ## Estructura
@@ -196,5 +214,6 @@ uv run pytest
 | `yglass_server/session.py` | Estado por gafa y pipeline audio → STT → VLM → HUD |
 | `yglass_server/stt.py` | Backends de voz a texto |
 | `yglass_server/vlm.py` | Backends de visión/lenguaje + prompt del sistema |
+| `yglass_server/teleprompter.py` | Guiones del teleprompter: `/api/scripts` |
 | `yglass_server/hud.py` | Limpieza de markdown y corte a N líneas |
 | `yglass_server/static/sim.html` | Simulador web de las gafas |

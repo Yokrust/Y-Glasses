@@ -72,6 +72,39 @@ en un teléfono o en las gafas.
 | Deslizar hacia abajo | Esc / Atrás | Cancelar / volver |
 | Deslizar adelante / atrás | → / ← | Respuesta siguiente / anterior |
 | Tap con dos dedos | S | Modo escaneo de códigos (entrar / salir) |
+| Deslizar hacia arriba | T | Teleprompter (dentro: elegir otro guion) |
+
+## Teleprompter
+
+Deslizar hacia arriba (o `T`, o `--es teleprompter <id>`, o `--ez teleprompter true` para la
+lista) abre el teleprompter: elige un guion del servidor (`GET /api/scripts`) y lo muestra en
+4 líneas, la actual en blanco (lo ya leído en gris) y la siguiente atenuada. Mientras lee, el
+micro transmite sin parar con transcripción parcial (`listen_start` con `partial: true`, modo
+dictado) y `ReadingTracker` (`:core`) estima por qué palabra va el lector, tolerando errores de
+Whisper, palabras saltadas y repeticiones, sin retroceder por ruido y resincronizando si se
+salta un párrafo.
+
+| Gesto | Tecla | En el teleprompter |
+|---|---|---|
+| Tap | Espacio / Enter | Pausa / reanuda (al final, vuelve a empezar). En la lista, abre el guion. |
+| Deslizar adelante / atrás | → / ← | Una frase adelante / atrás. En la lista, elegir. |
+| Deslizar hacia arriba | T | Volver a la lista de guiones |
+| Deslizar hacia abajo | Esc / Atrás | Salir del teleprompter |
+
+Usa su propia conexión y el micro; el asistente se pausa hasta salir. Al salir de primer plano
+suelta micro y conexión y vuelve en pausa. El micro del emulador no capta voz: en debug,
+`teleprompter_partial` aplica un texto como si fuera un parcial del servidor:
+
+```bash
+adb shell am start -n dev.yglasses/.MainActivity --es teleprompter cambio-filtro-hidraulico
+adb shell "am start -n dev.yglasses/.MainActivity --es teleprompter_partial 'cómo cambiar el filtro de retorno'"
+```
+
+El flujo de voz real se prueba en el simulador web (`http://127.0.0.1:8000/`, tecla T).
+
+| Elegir guion | Leyendo (lo leído en gris) |
+|---|---|
+| ![Lista de guiones](docs/screenshots/teleprompter-guiones.png) | ![Teleprompter leyendo](docs/screenshots/teleprompter-lectura.png) |
 
 ## Escanear códigos
 

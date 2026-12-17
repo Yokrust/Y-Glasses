@@ -1,6 +1,7 @@
 package dev.yglasses.client
 
 import dev.yglasses.core.ClientMessage
+import dev.yglasses.core.ListenMode
 import dev.yglasses.core.ServerEvent
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -51,7 +52,13 @@ object ProtocolCodec {
         )
         is ClientMessage.ListenStart -> json.encodeToString(
             ListenStartWire.serializer(),
-            ListenStartWire(sampleRate = message.sampleRate),
+            ListenStartWire(
+                sampleRate = message.sampleRate,
+                partial = message.partial.takeIf { it },
+                mode = message.mode?.wire,
+                windowMs = message.windowMs,
+                partialIntervalMs = message.partialIntervalMs,
+            ),
         )
         is ClientMessage.Ask -> json.encodeToString(AskWire.serializer(), AskWire(text = message.text))
         ClientMessage.ListenEnd -> bare("listen_end")
@@ -69,9 +76,15 @@ object ProtocolCodec {
             "hello" -> json.decodeFromJsonElement<HelloWire>(obj).let {
                 ClientMessage.Hello(it.client, it.hud?.maxLines, it.hud?.charsPerLine)
             }
-            "listen_start" -> ClientMessage.ListenStart(
-                json.decodeFromJsonElement<ListenStartWire>(obj).sampleRate ?: DEFAULT_SAMPLE_RATE,
-            )
+            "listen_start" -> json.decodeFromJsonElement<ListenStartWire>(obj).let { w ->
+                ClientMessage.ListenStart(
+                    sampleRate = w.sampleRate ?: DEFAULT_SAMPLE_RATE,
+                    partial = w.partial == true,
+                    mode = w.mode?.let { m -> ListenMode.entries.firstOrNull { it.wire == m } },
+                    windowMs = w.windowMs,
+                    partialIntervalMs = w.partialIntervalMs,
+                )
+            }
             "listen_end" -> ClientMessage.ListenEnd
             "ask" -> ClientMessage.Ask(json.decodeFromJsonElement<AskWire>(obj).text)
             "cancel" -> ClientMessage.Cancel
@@ -103,6 +116,9 @@ object ProtocolCodec {
                 )
             }
             "transcript" -> ServerEvent.Transcript(json.decodeFromJsonElement<TextWire>(obj).text)
+            "transcript_partial" -> json.decodeFromJsonElement<PartialWire>(obj).let {
+                ServerEvent.TranscriptPartial(it.text, it.seq, it.audioMs, it.windowMs, it.sttMs)
+            }
             "answer_delta" -> ServerEvent.AnswerDelta(json.decodeFromJsonElement<TextWire>(obj).text)
             "answer" -> json.decodeFromJsonElement<AnswerWire>(obj).let {
                 ServerEvent.Answer(
@@ -131,6 +147,16 @@ object ProtocolCodec {
             ),
         )
         is ServerEvent.Transcript -> json.encodeToString(TextWire.serializer(), TextWire("transcript", event.text))
+        is ServerEvent.TranscriptPartial -> json.encodeToString(
+            PartialWire.serializer(),
+            PartialWire(
+                text = event.text,
+                seq = event.seq,
+                audioMs = event.audioMs,
+                windowMs = event.windowMs,
+                sttMs = event.sttMs,
+            ),
+        )
         is ServerEvent.AnswerDelta -> json.encodeToString(TextWire.serializer(), TextWire("answer_delta", event.text))
         is ServerEvent.Answer -> json.encodeToString(
             AnswerWire.serializer(),
@@ -198,6 +224,10 @@ private data class HelloWire(
 private data class ListenStartWire(
     val type: String = "listen_start",
     @SerialName("sample_rate") val sampleRate: Int? = null,
+    val partial: Boolean? = null,
+    val mode: String? = null,
+    @SerialName("window_ms") val windowMs: Int? = null,
+    @SerialName("partial_interval_ms") val partialIntervalMs: Int? = null,
 )
 
 @Serializable
@@ -215,6 +245,16 @@ private data class ReadyWire(
 
 @Serializable
 private data class TextWire(val type: String, val text: String)
+
+@Serializable
+private data class PartialWire(
+    val type: String = "transcript_partial",
+    val text: String,
+    val seq: Int = 0,
+    @SerialName("audio_ms") val audioMs: Long = 0,
+    @SerialName("window_ms") val windowMs: Long = 0,
+    @SerialName("stt_ms") val sttMs: Long = 0,
+)
 
 @Serializable
 private data class AnswerWire(
