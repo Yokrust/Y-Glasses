@@ -7,7 +7,12 @@
 Y-Glasses convierte unas **Google Glass Enterprise Edition 2** (Android 8.1, API 27) en un cliente
 ligero de IA. Las gafas capturan voz e imagen y las mandan por WebSocket a un servidor "cerebro"
 que transcribe con Whisper, pregunta a un modelo de visión (Gemini u Ollama) y devuelve una
-respuesta corta. Las gafas la pintan en el HUD de 640×360 y la leen en voz alta.
+respuesta corta. Las gafas la pintan en el HUD de 640×360 y la leen en voz alta. Además escanea
+códigos conectados a un inventario, tiene un teleprompter que sigue tu voz y un HUD de telemetría MQTT.
+
+> **¿Primera vez aquí?** La [guía completa del proyecto](docs/GUIA-PROYECTO.md) explica cómo
+> funciona todo, qué está hecho, las decisiones tomadas y qué sigue. Si eres un agente de IA, lee
+> también [`AGENTS.md`](AGENTS.md).
 
 ## Arquitectura
 
@@ -41,7 +46,7 @@ flowchart LR
 Todo funciona **en el emulador `glass_ee2` y en el simulador web**. Las gafas todavía no han
 llegado: lo que solo se puede comprobar con ellas está en la [tabla del final](#lo-que-falta-probar-en-hardware-real).
 
-**Servidor** ([`server/`](server/README.md)): Python 3.13, FastAPI y uv; 48 tests.
+**Servidor** ([`server/`](server/README.md)): Python 3.13, FastAPI y uv; 114 tests.
 
 - Protocolo v1 con token opcional (`YGLASS_TOKEN`) y TLS opcional (`wss://`).
 - STT con faster-whisper (extra opcional `whisper`). Hay una comparativa de modelos y dispositivos
@@ -50,17 +55,24 @@ llegado: lo que solo se puede comprobar con ellas está en la [tabla del final](
   en paralelo si el principal tarda o falla (429, 5xx, timeout).
 - Memoria corta: las últimas 3 preguntas y respuestas de cada conexión.
 - Simulador web de las gafas en `http://127.0.0.1:8000/`.
+- Transcripción parcial para el teleprompter y guiones por REST (`/api/scripts`).
+- Inventario REST (`/api/inventory`) con SQLite o PostgreSQL y datos de ejemplo.
+- Telemetría: puente MQTT que reenvía alertas y métricas a las gafas (extra opcional `mqtt`).
+- Despliegue como servicio: launchd (macOS), systemd y Docker (`server/deploy/`, `Dockerfile`).
 - Herramientas de medida: `tools/bench_stt.py` (WER y latencia de Whisper) y `tools/bench_vlm.py`
   (latencia extremo a extremo).
 
 **App de las gafas** ([`glass/`](glass/README.md)): Kotlin, módulos `:core`, `:client`,
-`:capture`, `:scanner` y `:app`; 133 tests JVM.
+`:capture`, `:scanner` y `:app`; 223 tests JVM.
 
 - HUD con tarjetas, gestos del touchpad (teclado en el emulador), TTS y configuración del servidor.
 - Asistente real: `AssistantController` + WebSocket OkHttp con reconexión + Camera2 + AudioRecord.
 - Fin de voz automático por energía (`SpeechEndpointer`): deja de escuchar tras 1 s de silencio.
 - Modo escaneo (tap con dos dedos): QR, Data Matrix, EAN-13/8, UPC-A, Code 128 y Code 39. Un QR
   `yglasses://config?…` configura el servidor de las gafas.
+- Ficha de inventario al escanear un producto (ubicación, stock y ajuste ±1).
+- Teleprompter que avanza siguiendo la voz (deslizar arriba o tecla `T`).
+- HUD de telemetría: alertas superpuestas con voz y panel (mantener pulsado o tecla `M`).
 - Suelta cámara, micrófono y conexión al salir de primer plano.
 - APK release reducida con R8 (~1 MB frente a ~5 MB la debug), *Network Security Config*, launcher
   propio opcional y scripts `glass-doctor.sh` y `glass-install.sh` para las gafas reales.
@@ -72,7 +84,10 @@ llegado: lo que solo se puede comprobar con ellas está en la [tabla del final](
 | [`server/`](server/README.md) | Servidor "cerebro": WebSocket, STT, VLM, simulador web, tests y bancos de pruebas |
 | [`glass/`](glass/README.md) | App Android de las gafas (Gradle multimódulo) y scripts en `glass/tools/` |
 | [`glass/client/`](glass/client/README.md) | Cliente WebSocket del protocolo v1 |
+| [`docs/GUIA-PROYECTO.md`](docs/GUIA-PROYECTO.md) | **Guía completa**: funcionamiento, estado, decisiones, historial y qué sigue |
+| [`AGENTS.md`](AGENTS.md) | Reglas de trabajo para agentes de IA y personas |
 | [`docs/protocolo.md`](docs/protocolo.md) | Protocolo WebSocket gafas ↔ servidor (v1) |
+| [`docs/plan-pruebas-hardware.md`](docs/plan-pruebas-hardware.md) | Plan del primer día con teléfono y con gafas (16 pruebas con umbrales) y scripts de medida |
 | [`docs/glass-ee2-setup.md`](docs/glass-ee2-setup.md) | Guía para cuando lleguen las gafas: compra, adb, Wi-Fi, firma, instalación, `wss://`, launcher, flasheo |
 | [`docs/recursos-comunidad.md`](docs/recursos-comunidad.md) | Repos públicos útiles para la EE2 y sus licencias |
 | `Proyecto Google Glass Enterprise Edition 2 - Plan y Arquitectura.pdf` | Plan original del proyecto |
@@ -132,11 +147,11 @@ compilarla e instalarla con `glass/tools/glass-install.sh --release --build`.
 Son los mismos comandos que ejecuta la integración continua (desde la raíz del repositorio):
 
 ```bash
-(cd server && uv sync && uv run pytest)        # 48 tests
+(cd server && uv sync && uv run pytest)        # 114 tests
 ```
 
 ```bash
-(cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease)   # 133 tests JVM + APK
+(cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease)   # 223 tests JVM + APK
 ```
 
 `RealServerIT` (`:client`) se salta salvo que se defina `YGLASS_IT_URL` con un servidor arrancado;
@@ -148,6 +163,7 @@ ver [`glass/client/README.md`](glass/client/README.md#tests).
 |---|---|---|
 | [`server.yml`](.github/workflows/server.yml) | push a cualquier rama y pull request que cambien `server/**` o el propio workflow; también a mano | Python 3.13 con uv (con caché), `uv sync --locked` y `uv run pytest`. No usa `.env` ni llama a Gemini. |
 | [`android.yml`](.github/workflows/android.yml) | push a cualquier rama y pull request que cambien `glass/**` o el propio workflow; también a mano | JDK 17, Android SDK (`platforms;android-37.2`, `build-tools;36.1.0`), caché de Gradle y `./gradlew test :app:assembleDebug :app:assembleRelease`. Artefactos: `apk-release`, `apk-debug`, `r8-mapping` y, si algo falla, `informes-gradle` (tests y lint). |
+| [`server-docker.yml`](.github/workflows/server-docker.yml) | push y pull request que cambien `server/**` | Construye las imágenes Docker (básica y con Whisper), pasa hadolint, prueba `docker compose up` y valida la unidad systemd. No publica la imagen. |
 | [`release.yml`](.github/workflows/release.yml) | push de una etiqueta `v*` | Ejecuta `android.yml` y crea una GitHub Release con la APK release. |
 
 ### Releases
