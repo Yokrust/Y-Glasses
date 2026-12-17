@@ -39,16 +39,25 @@ object AppGraph {
 }
 
 /**
+ * Asistente que puede soltar sus recursos (cámara, micro, conexión) mientras la app no se ve.
+ * [HudViewModel] llama a [pause] al salir de primer plano y a [resume] al volver.
+ */
+interface Pausable {
+    fun pause()
+    fun resume()
+}
+
+/**
  * Asistente real: [AssistantController] (:core) + WebSocket (:client) + cámara y micro (:capture).
  *
- * Tiene su propio scope en el hilo principal, como exige [AssistantController]; [close] libera
- * conexión, cámara y micro.
+ * Tiene su propio scope en el hilo principal, como exige [AssistantController]. [pause] libera
+ * conexión, cámara y micro hasta [resume]; [close] los libera para siempre.
  */
 private class RealAssistant(
     context: Context,
-    serverUrl: String,
+    private val serverUrl: String,
     speaker: Speaker,
-) : Assistant, AutoCloseable {
+) : Assistant, Pausable, AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val link = OkHttpGlassLink()
@@ -65,6 +74,12 @@ private class RealAssistant(
     override fun toggleListening() = controller.toggleListening()
     override fun ask(text: String) = controller.ask(text)
     override fun cancel() = controller.cancel()
+
+    /** Cierra cámara, micro y conexión; cancela lo que estuviera en curso. */
+    override fun pause() = controller.stop()
+
+    /** Vuelve a conectar y abrir la cámara. Idempotente: no hace nada si ya está en marcha. */
+    override fun resume() = controller.start(serverUrl)
 
     override fun close() {
         controller.stop()

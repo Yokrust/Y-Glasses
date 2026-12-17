@@ -251,3 +251,37 @@ class AssistantControllerCameraTest {
         assertEquals(listOf("frame:3", ClientMessage.Ask("hola")), link.sent)
     }
 }
+
+class AssistantControllerLifecycleTest {
+    @Test
+    fun `pausar suelta todo y reanudar vuelve a conectar y abrir la cámara`() = runTest {
+        val link = FakeLink()
+        val frames = FakeFrames()
+        val speaker = FakeSpeaker()
+        val c = AssistantController(link, frames, FakeAudio(), speaker, backgroundScope)
+        val ready = ServerEvent.Ready("s", "mock", "mock", vision = true, maxLines = 3, charsPerLine = 34)
+
+        c.start("ws://test/ws"); runCurrent()
+        link.connection.value = ConnectionState.Connected(ready); runCurrent()
+        c.toggleListening(); runCurrent()
+        assertEquals(Phase.LISTENING, c.state.value.phase)
+
+        // Sale de primer plano a mitad de una pregunta
+        c.stop(); runCurrent()
+        assertEquals(Phase.OFFLINE, c.state.value.phase)
+        assertEquals(ConnectionState.Disconnected, link.connection.value)
+        assertTrue(!frames.opened)
+
+        // Vuelve
+        link.url = null
+        c.start("ws://test/ws"); runCurrent()
+        assertEquals("ws://test/ws", link.url)
+        assertTrue(frames.opened)
+        link.connection.value = ConnectionState.Connected(ready); runCurrent()
+        assertEquals(Phase.IDLE, c.state.value.phase)
+
+        // Y funciona igual que antes
+        c.ask("hola"); runCurrent()
+        assertEquals(ClientMessage.Ask("hola"), link.sent.last())
+    }
+}

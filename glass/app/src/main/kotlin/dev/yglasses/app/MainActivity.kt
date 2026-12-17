@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
  * - Pinta [HudViewModel.screen], que se deriva de `Assistant.state`.
  * - Touchpad ([GlassGestureDetector]), botón de cámara y teclado del emulador → [HudAction].
  * - Pantalla completa inmersiva y pantalla encendida mientras está en primer plano.
+ * - Fuera de primer plano suelta cámara, micro y conexión ([HudViewModel.onBackground]).
  * - Pide CAMERA y RECORD_AUDIO al arrancar y avisa en el HUD si se deniegan.
  * - Extra `server_url` para cambiar el servidor (ver [ServerSettings]).
  * - Extra `ask` para preguntar por texto, sin micrófono (pruebas por adb):
@@ -85,10 +86,13 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         super.onStart()
         // Al volver de Ajustes el usuario puede haber concedido los permisos.
         updatePermissionWarning()
+        vm.onForeground()
     }
 
     override fun onStop() {
         renderer.stop()
+        // Una recreación por cambio de configuración no es "salir": no se suelta nada.
+        if (!isChangingConfigurations) vm.onBackground()
         super.onStop()
     }
 

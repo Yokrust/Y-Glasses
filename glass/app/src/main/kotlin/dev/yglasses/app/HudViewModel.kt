@@ -146,6 +146,20 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** La app vuelve a verse: reconecta y reabre la cámara. */
+    fun onForeground() {
+        (assistant as? Pausable)?.resume()
+    }
+
+    /**
+     * La app deja de verse (Home, pantalla apagada, gafas quitadas): suelta cámara, micro y
+     * conexión para no gastar batería ni calentar el pod. Lo que estuviera en curso se cancela.
+     */
+    fun onBackground() {
+        pendingAsk = null
+        (assistant as? Pausable)?.pause()
+    }
+
     /** Muestra la URL activa unos segundos (al arrancar o al cambiarla). */
     fun announceServer() = showNotice("servidor: ${settings.serverUrl}", durationMs = 3_500)
 
