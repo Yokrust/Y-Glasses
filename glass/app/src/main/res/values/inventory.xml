@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recursos de la ficha del inventario (modo escaneo). Aparte para no mezclarlos con los del HUD. -->
+<resources>
+    <string name="inventory_location">UBICACIÓN</string>
+    <string name="inventory_stock">STOCK</string>
+    <!-- Stock bajo el mínimo: el ámbar de la transcripción. Agotado: el rojo suave del HUD. -->
+    <color name="inventory_stock_low">#FFFFBF3F</color>
+    <color name="inventory_stock_out">#FFFF6B6B</color>
+    <!-- Ajuste elegido: píldora ámbar con texto negro (en el prisma, el negro es transparente). -->
+    <color name="inventory_action_selected">#FFFFBF3F</color>
+    <color name="inventory_action_idle">#FF8A8A8A</color>
+</resources>

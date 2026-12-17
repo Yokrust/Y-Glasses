@@ -97,4 +97,12 @@
                 tools:text="imagen · 820 ms" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- Ficha del inventario (modo escaneo): ocupa el hueco del cuerpo cuando se muestra. -->
+    <include
+        android:id="@+id/product"
+        layout="@layout/inventory_card"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 </FrameLayout>

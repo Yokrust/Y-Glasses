@@ -12,6 +12,9 @@ import dev.yglasses.app.hud.CardNav
 import dev.yglasses.app.hud.HudScreen
 import dev.yglasses.app.hud.Notice
 import dev.yglasses.app.hud.ScanScreen
+import dev.yglasses.app.inventory.InventoryClient
+import dev.yglasses.app.inventory.InventoryController
+import dev.yglasses.app.inventory.InventoryScreen
 import dev.yglasses.app.scan.Decoded
 import dev.yglasses.app.scan.JpegLuminance
 import dev.yglasses.app.scan.ScanSession
@@ -79,6 +82,15 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         timeoutMs = SCAN_TIMEOUT_MS,
     )
 
+    /** Ficha del inventario para los códigos de producto (EAN/UPC o texto corto). */
+    private val inventory = InventoryController(
+        scope = viewModelScope,
+        api = InventoryClient({ settings.serverUrl }),
+        speak = { speaker.speak(it) },
+        notice = { text, warn -> showNotice(text, if (warn) Notice.Kind.WARN else Notice.Kind.INFO, 3_500) },
+    )
+    private val scanView = combine(scan.state, inventory.state) { sc, inv -> sc to inv }
+
     private val live: StateFlow<HudState> = assistantFlow
         .flatMapLatest { it.state }
         .stateIn(viewModelScope, SharingStarted.Eagerly, assistant.state.value)
@@ -86,8 +98,9 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     private val notice = combine(transientNotice, permissionNotice) { n, p -> n ?: p }
 
     val screen: StateFlow<HudScreen> =
-        combine(live, cards, cursor, notice, scan.state) { s, c, cur, n, sc ->
-            ScanScreen.render(sc, n, SCAN_TIMEOUT_MS) ?: HudScreen.render(s, c, cur, n)
+        combine(live, cards, cursor, notice, scanView) { s, c, cur, n, (sc, inv) ->
+            InventoryScreen.render(sc, inv, n) ?: ScanScreen.render(sc, n, SCAN_TIMEOUT_MS)
+                ?: HudScreen.render(s, c, cur, n)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HudScreen.render(live.value, emptyList(), null, null))
 
     val serverUrl: String get() = settings.serverUrl
@@ -113,7 +126,9 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                     is ScanState.Found -> {
                         val r = st.decoded.result
                         Log.i(TAG, "código ${r.format.label} (${st.decoded.totalMs} ms): ${r.content.kind}")
-                        speaker.speak(ScanScreen.speech(r.content))
+                        // Código de producto → ficha del inventario (que habla al encontrarla).
+                        val code = InventoryController.codeFor(r.content)
+                        if (code != null) inventory.open(code) else speaker.speak(ScanScreen.speech(r.content))
                     }
                     ScanState.TimedOut -> {
                         stopScan()
@@ -121,6 +136,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     else -> Unit
                 }
+                if (st !is ScanState.Found) inventory.clear()
             }
         }
     }
@@ -201,6 +217,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onScanAction(action: HudAction): Effect {
+        if (inventory.onAction(action)) return Effect.NONE
         when (action) {
             HudAction.DOWN -> stopScan()
             HudAction.TAP -> when (val st = scan.state.value) {

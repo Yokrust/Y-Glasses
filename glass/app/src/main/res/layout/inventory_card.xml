@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ficha del inventario (modo escaneo). Se pinta encima del HUD, en el hueco del cuerpo: entre la
+  línea superior (formato y código) y la línea de estado. La pinta ProductCardView.
+  427×240 dp: arriba ~34 dp de la línea superior, abajo ~24 dp de la línea de estado.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/hud_margin_h"
+    android:paddingTop="36dp"
+    android:paddingEnd="@dimen/hud_margin_h"
+    android:paddingBottom="26dp">
+
+    <TextView
+        android:id="@+id/name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:singleLine="true"
+        android:textColor="@color/hud_answer"
+        android:textSize="17sp"
+        tools:text="Rodamiento rígido de bolas 6205-2RS" />
+
+    <TextView
+        android:id="@+id/reference"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:singleLine="true"
+        android:textColor="@color/hud_hint"
+        android:textSize="12sp"
+        tools:text="Ref. 6205-2RS" />
+
+    <!-- Ubicación (grande) y stock a la derecha. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.08"
+                android:text="@string/inventory_location"
+                android:textColor="@color/hud_hint"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/location"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:autoSizeMaxTextSize="44sp"
+                android:autoSizeMinTextSize="20sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-condensed"
+                android:gravity="center_vertical|start"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/hud_answer"
+                android:textStyle="bold"
+                tools:text="B-02-2" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:gravity="end"
+            android:minWidth="96dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.08"
+                android:text="@string/inventory_stock"
+                android:textColor="@color/hud_hint"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/stock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/hud_answer"
+                android:textSize="30sp"
+                tools:text="7" />
+
+            <TextView
+                android:id="@+id/stockNote"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:singleLine="true"
+                android:textColor="@color/hud_hint"
+                android:textSize="11sp"
+                tools:text="bajo mínimo (10)" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Ajuste de stock: deslizar atrás = añadir, adelante = retirar; el elegido se resalta. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/actionAdd"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="6dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="1dp"
+            android:textSize="12sp"
+            tools:text="‹ Añadir 1" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/actionRemove"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="6dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="1dp"
+            android:textSize="12sp"
+            tools:text="Retirar 1 ›" />
+    </LinearLayout>
+</LinearLayout>

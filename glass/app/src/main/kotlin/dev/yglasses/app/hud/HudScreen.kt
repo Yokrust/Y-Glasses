@@ -1,5 +1,6 @@
 package dev.yglasses.app.hud
 
+import dev.yglasses.app.inventory.ProductCard
 import dev.yglasses.core.HudState
 import dev.yglasses.core.Phase
 import java.time.Instant
@@ -34,6 +35,8 @@ data class HudScreen(
     val sceneKey: String,
     /** Retícula del modo escaneo ([ScanScreen]). */
     val reticle: Boolean = false,
+    /** Ficha del inventario en lugar del cuerpo ([dev.yglasses.app.inventory.InventoryScreen]). */
+    val product: ProductCard? = null,
 ) {
     companion object {
         const val HINT_IDLE = "Toca para preguntar"
