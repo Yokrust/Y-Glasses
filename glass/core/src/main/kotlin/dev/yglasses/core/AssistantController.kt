@@ -225,6 +225,8 @@ class AssistantController(
                 },
             )
             is ServerEvent.Ready, is ServerEvent.TranscriptPartial, ServerEvent.Pong -> Unit
+            // La telemetría la atiende su propia conexión (:app, telemetry/).
+            is ServerEvent.Telemetry, is ServerEvent.TelemetrySnapshot, is ServerEvent.TelemetryAcked -> Unit
         }
     }
 

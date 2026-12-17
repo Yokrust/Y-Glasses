@@ -22,6 +22,9 @@ import dev.yglasses.app.gesture.GlassGestureDetector
 import dev.yglasses.app.gesture.HudAction
 import dev.yglasses.app.gesture.HudInput
 import dev.yglasses.app.hud.HudRenderer
+import dev.yglasses.app.telemetry.TelemetryInput
+import dev.yglasses.app.telemetry.TelemetryOverlayView
+import dev.yglasses.app.telemetry.TelemetryPanelView
 import dev.yglasses.app.teleprompter.TeleprompterView
 import dev.yglasses.scanner.ScanFormat
 import kotlinx.coroutines.launch
@@ -47,6 +50,8 @@ import kotlinx.coroutines.launch
  * - Solo en debug, `teleprompter_partial` simula una transcripción parcial del servidor, porque
  *   el micro del emulador no capta voz:
  *   `adb shell "am start -n dev.yglasses/.MainActivity --es teleprompter_partial 'afloja la tapa'"`
+ * - Telemetría: mantener pulsado el touchpad (o tecla M) abre / cierra el panel; las alertas se
+ *   superponen a todo (también al teleprompter) y un tap las reconoce ([HudViewModel.telemetry]).
  */
 class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
 
@@ -55,6 +60,8 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
     private lateinit var renderer: HudRenderer
     private lateinit var gestures: GlassGestureDetector
     private lateinit var teleprompterView: TeleprompterView
+    private lateinit var telemetryPanel: TelemetryPanelView
+    private lateinit var telemetryOverlay: TelemetryOverlayView
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { updatePermissionWarning() }
@@ -66,6 +73,9 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         renderer = HudRenderer(binding)
         gestures = GlassGestureDetector(this, this)
         teleprompterView = TeleprompterView(this).also(binding.root::addView)
+        // Por encima de todo: el panel tapa el modo actual y el aviso de alerta, también el panel.
+        telemetryPanel = TelemetryPanelView(this).also(binding.root::addView)
+        telemetryOverlay = TelemetryOverlayView(this).also(binding.root::addView)
 
         // FLAG_KEEP_SCREEN_ON solo actúa mientras la ventana es visible: en segundo plano no gasta.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -87,6 +97,12 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.teleprompter.screen.collect { teleprompterView.render(it) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { vm.telemetry.panel.collect { telemetryPanel.render(it) } }
+                vm.telemetry.overlay.collect { telemetryOverlay.render(it) }
             }
         }
     }
@@ -126,6 +142,10 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         gestures.onTouchEvent(ev) || super.dispatchTouchEvent(ev)
 
     override fun onGesture(gesture: GlassGestureDetector.Gesture): Boolean {
+        if (TelemetryInput.isPanelGesture(gesture)) {
+            vm.toggleTelemetryPanel()
+            return true
+        }
         val action = HudInput.fromGesture(gesture) ?: return false
         perform(action)
         return true
@@ -136,6 +156,10 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
      * actividad por su cuenta) y se ignoran las repeticiones de tecla mantenida.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (TelemetryInput.isPanelKey(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.toggleTelemetryPanel()
+            return true
+        }
         val action = HudInput.fromKeyCode(event.keyCode) ?: return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) perform(action)
         return true

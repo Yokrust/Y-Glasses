@@ -26,6 +26,9 @@ sealed interface ClientMessage {
     data class Ask(val text: String) : ClientMessage
     data object Cancel : ClientMessage
     data object Ping : ClientMessage
+
+    /** Alerta de telemetría vista (tap sobre el aviso). El servidor responde con [ServerEvent.TelemetryAcked]. */
+    data class TelemetryAck(val id: String) : ClientMessage
 }
 
 /** Qué hace el servidor al recibir `listen_end` (campo `mode` de `listen_start`). */
@@ -75,7 +78,49 @@ sealed interface ServerEvent {
 
     data class Error(val code: String, val message: String) : ServerEvent
     data object Pong : ServerEvent
+
+    /** Un evento de telemetría (MQTT, reenviado por el servidor a todas las conexiones). */
+    data class Telemetry(val item: TelemetryItem) : ServerEvent
+
+    /**
+     * Estado de la telemetría al conectar (justo después de `ready`): sustituye al que tuviera
+     * el cliente. [items] van del más antiguo al más reciente.
+     */
+    data class TelemetrySnapshot(val items: List<TelemetryItem>) : ServerEvent
+
+    /** La alerta [id] se ha reconocido (desde estas gafas u otra conexión). */
+    data class TelemetryAcked(val id: String) : ServerEvent
 }
+
+/** Nivel de un evento de telemetría: solo [ALERT] interrumpe; [INFO] y [WARN] van al panel. */
+enum class TelemetryLevel(val wire: String) {
+    INFO("info"),
+    WARN("warn"),
+    ALERT("alert"),
+    ;
+
+    companion object {
+        /** Nivel del cable; uno desconocido (de un servidor más nuevo) se trata como [INFO]. */
+        fun fromWire(value: String?): TelemetryLevel = entries.firstOrNull { it.wire == value } ?: INFO
+    }
+}
+
+/**
+ * Un evento de telemetría ya normalizado por el servidor (ver docs/protocolo.md, «Telemetría»).
+ *
+ * @property topic tópico MQTT de origen; el panel muestra el último evento de cada uno.
+ * @property ts cuándo ocurrió, en ms desde epoch.
+ * @property acked solo en el snapshot: alerta ya reconocida.
+ */
+data class TelemetryItem(
+    val id: String,
+    val topic: String,
+    val level: TelemetryLevel,
+    val title: String,
+    val text: String,
+    val ts: Long,
+    val acked: Boolean = false,
+)
 
 /** Prefijos de los mensajes binarios (byte 0). */
 object BinaryKind {
