@@ -5,19 +5,42 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Visibilidad de paquetes (API 30+): para que TextToSpeech encuentre el motor. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@style/Theme.YGlasses"
         android:usesCleartextTraffic="true">
+        <!--
+          singleTop: si la app ya está abierta, `am start` con el extra server_url llega por onNewIntent.
+          configChanges: el teclado del emulador no recrea la actividad.
+        -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!--
+          Alias para que funcione la orden corta con el applicationId (dev.yglasses), aunque la clase
+          viva en el namespace dev.yglasses.app:
+            adb shell am start -n dev.yglasses/.MainActivity -\-es server_url ws://...
+          (sin la barra invertida: XML no admite dos guiones seguidos en un comentario)
+        -->
+        <activity-alias
+            android:name="dev.yglasses.MainActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
     </application>
 </manifest>

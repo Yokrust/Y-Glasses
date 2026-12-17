@@ -5,5 +5,14 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:textColor">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <!-- Sin el fundido blanco/gris por defecto al abrir. -->
+        <item name="android:windowContentOverlay">@null</item>
+        <!-- Sin animación de apertura: el deslizamiento del sistema dejaba ver el fondo claro del launcher. -->
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">false</item>
+        <item name="colorPrimary">@android:color/black</item>
+        <item name="colorAccent">#FF6CFF8F</item>
     </style>
 </resources>

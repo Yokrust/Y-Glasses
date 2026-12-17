@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Prisma de la Glass: el negro puro es transparente. Nada de fondos claros. -->
+    <color name="hud_background">#FF000000</color>
+    <!-- Respuesta final: blanco, el máximo contraste sobre el mundo real. -->
+    <color name="hud_answer">#FFFFFFFF</color>
+    <!-- Respuesta parcial mientras llega (igual que el simulador web). -->
+    <color name="hud_partial">#FFBDBDBD</color>
+    <!-- Pistas ("Toca para preguntar"): gris medio, que no compita con las respuestas. -->
+    <color name="hud_hint">#FF9A9A9A</color>
+    <color name="hud_transcript">#FFFFBF3F</color>
+    <color name="hud_status">#FF6CFF8F</color>
+    <!-- Estado sin conexión e historial: verde apagado / gris. -->
+    <color name="hud_status_dim">#FF8A8A8A</color>
+    <color name="hud_history">#FF7FB8FF</color>
+    <!-- Rojo suave: legible sin parecer una alarma. -->
+    <color name="hud_error">#FFFF6B6B</color>
+    <color name="hud_recording">#FFFF4D4D</color>
+</resources>
