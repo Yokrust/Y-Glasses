@@ -46,6 +46,30 @@ API. En las pruebas (dic. 2026) el fallback se lanzó en 8 de 15 preguntas con 1
 nunca ganó (`3.5-flash-lite` tiene una mediana de ~1,8 s frente a ~1,2 s); su valor real es
 cubrir los 429/503. Subir `YGLASS_VLM_HEDGE_MS` a ~2500 lo reserva para la cola lenta.
 
+### Elegir Whisper (medido con `tools/bench_stt.py`)
+
+15 frases cortas reales × 4 voces de `say` (es_ES y es_MX), Mac M4, con el `initial_prompt` de
+vocabulario (por defecto). WER = tasa de error por palabras; latencia = mediana por frase.
+
+| Modelo | Dispositivo | WER voz limpia | WER con ruido (15 dB) | Frases exactas | Latencia mediana |
+|---|---|---:|---:|---:|---:|
+| `base` | CPU int8 (por defecto) | 18,1 % | 48,2 % | 32/60 | ~370 ms |
+| `base` | MPS float16 | 16,7 % | 48,9 % | 34/60 | **~180 ms** |
+| `small` | CPU int8 | 11,6 % | 31,5 % | 45/60 | ~1360 ms |
+| `small` | MPS float16 | **10,9 %** | **32,2 %** | **45/60** | ~590 ms |
+
+Sin prompt el WER sube 1–2 puntos en todos los casos (p. ej. `small` MPS: 12,3 %).
+**Recomendado en un Mac con Apple Silicon:** `small` en MPS: un tercio menos de errores que
+`base` y aguanta mucho mejor el ruido, por ~220 ms más que el `base` en CPU de antes.
+Si hace falta apurar la latencia, `base` en MPS es más rápido y algo más preciso que `base` en CPU.
+`small` en CPU es demasiado lento para el objetivo de 1,5 s. `small` se descarga solo la primera
+vez (~460 MB).
+
+```bash
+YGLASS_WHISPER_MODEL=small
+YGLASS_WHISPER_DEVICE=mps     # backend MPS de CTranslate2 (experimental); quitar si da problemas
+```
+
 ### Para que las gafas (u otro dispositivo) se conecten
 
 Por defecto solo escucha en `127.0.0.1`. Para la red local, abre el puerto **con token**:
@@ -124,7 +148,7 @@ sin recompilar la configuración: un `X509TrustManager` en OkHttp construido a p
 | Variable | Por defecto | Valores |
 |---|---|---|
 | `YGLASS_STT` | `mock` | `mock`, `faster-whisper` |
-| `YGLASS_WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3`… |
+| `YGLASS_WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3`… (en Mac: `small` + `mps`, ver arriba) |
 | `YGLASS_STT_LANGUAGE` | `es` | código ISO o `auto` |
 | `YGLASS_VLM` | `mock` | `mock`, `ollama`, `gemini` |
 | `YGLASS_OLLAMA_URL` | `http://localhost:11434` | |
