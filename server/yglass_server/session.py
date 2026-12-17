@@ -6,6 +6,8 @@ import asyncio
 import logging
 import time
 import uuid
+from collections import deque
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -45,6 +47,9 @@ class Session:
         self.sample_rate = TARGET_RATE
         self.audio = bytearray()
         self.task: asyncio.Task | None = None
+        # Memoria corta: últimas N preguntas y respuestas de esta conexión (solo texto).
+        self.memory: deque[tuple[str, str]] = deque(maxlen=max(0, settings.memory_turns))
+        self.memory_epoch = 0  # cambia con cada `reset`: una respuesta en vuelo no la repuebla
 
     async def send(self, msg: dict[str, Any]) -> None:
         async with self._send_lock:
@@ -114,6 +119,9 @@ class Session:
             self.cancel()
             self.listening = False
             self.audio.clear()
+        elif kind == "reset":
+            self.memory.clear()
+            self.memory_epoch += 1
         elif kind == "ping":
             await self.send({"type": "pong"})
         else:
@@ -150,25 +158,37 @@ class Session:
             image = self._fresh_frame()
             used_image = bool(image) and self.vlm.vision
             system = system_prompt(self.max_lines, self.chars_per_line)
+            question = text or ""
+            history = list(self.memory)
+            epoch = self.memory_epoch
+            info: dict[str, Any] = {}
             parts: list[str] = []
             t_vlm = time.perf_counter()
-            async for chunk in self.vlm.stream(text or "", image, system):
-                if not parts:
-                    timings["vlm_first_token_ms"] = round((time.perf_counter() - t_vlm) * 1000)
-                parts.append(chunk)
-                await self.send({"type": "answer_delta", "text": chunk})
+            # aclosing: si se cancela la pregunta, el backend cierra su conexión al momento.
+            async with aclosing(self.vlm.stream(question, image, system, history, info)) as stream:
+                async for chunk in stream:
+                    if not parts:
+                        timings["vlm_first_token_ms"] = round((time.perf_counter() - t_vlm) * 1000)
+                    parts.append(chunk)
+                    await self.send({"type": "answer_delta", "text": chunk})
             timings["vlm_ms"] = round((time.perf_counter() - t_vlm) * 1000)
 
             full = "".join(parts)
+            answer = clean(full)
+            model = info.get("model") or self.vlm.model
+            if answer and self.memory.maxlen and epoch == self.memory_epoch:
+                self.memory.append((question, answer))
             timings["total_ms"] = ms()
             await self.send({
                 "type": "answer",
-                "text": clean(full),
+                "text": answer,
                 "lines": format_for_hud(full, self.max_lines, self.chars_per_line),
                 "used_image": used_image,
+                "model": model,
                 "timings": timings,
             })
-            log.info("[%s] %r → %d ms %s", self.id, text, timings["total_ms"], timings)
+            log.info("[%s] %r → %d ms · %s · memoria=%d %s", self.id, text, timings["total_ms"], model,
+                     len(history), timings)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # el error se reporta a las gafas; la conexión sigue viva

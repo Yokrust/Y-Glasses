@@ -12,6 +12,11 @@ log = logging.getLogger(__name__)
 
 TARGET_RATE = 16_000
 
+# initial_prompt para Whisper: vocabulario del dominio. Con `base` baja el WER de las frases cortas
+# de 19,6 % a 18,1 % (CPU) y de 18,5 % a 16,7 % (MPS) sin coste de latencia; una frase descriptiva
+# ("Preguntas cortas a unas gafas…") lo empeoraba. Ver tools/bench_stt.py.
+DEFAULT_WHISPER_PROMPT = "Tornillo, tuerca, arandela, llave, milímetros, cartel, letrero, inglés."
+
 
 class STT(Protocol):
     name: str
@@ -47,13 +52,20 @@ class MockSTT:
 class FasterWhisperSTT:
     """Whisper vía faster-whisper (CTranslate2). Corre en CPU en Mac y en CPU/GPU en Linux."""
 
-    def __init__(self, model_size: str = "base", language: str | None = "es") -> None:
+    def __init__(self, model_size: str = "base", language: str | None = "es",
+                 initial_prompt: str | None = None, device: str = "auto",
+                 compute_type: str | None = None) -> None:
         from faster_whisper import WhisperModel  # import perezoso: dependencia opcional
 
-        self.name = f"faster-whisper:{model_size}"
+        # En GPU (mps/cuda) float16; en CPU int8, que es lo más rápido.
+        compute_type = compute_type or ("float16" if device in ("mps", "cuda") else "int8")
+        self.name = (f"faster-whisper:{model_size}"
+                     + ("" if device == "auto" else f" ({device}/{compute_type})")
+                     + (" +prompt" if initial_prompt else ""))
         self.language = language
-        log.info("Cargando Whisper '%s'…", model_size)
-        self.model = WhisperModel(model_size, device="auto", compute_type="int8")
+        self.initial_prompt = initial_prompt
+        log.info("Cargando Whisper '%s' en %s/%s…", model_size, device, compute_type)
+        self.model = WhisperModel(model_size, device=device, compute_type=compute_type)
         # Precalentar: la primera transcripción paga la inicialización (~1,5 s extra).
         segments, _ = self.model.transcribe(np.zeros(TARGET_RATE, dtype=np.float32), vad_filter=False)
         list(segments)
@@ -71,15 +83,18 @@ class FasterWhisperSTT:
                 temperature=0.0,  # sin reintentos con más temperatura: ~1 s menos y no mejoran el texto
                 vad_filter=True,
                 condition_on_previous_text=False,
+                initial_prompt=self.initial_prompt,
             )
             return " ".join(s.text.strip() for s in segments).strip()
 
         return await asyncio.to_thread(run)
 
 
-def build_stt(backend: str, model_size: str, language: str | None) -> STT:
+def build_stt(backend: str, model_size: str, language: str | None,
+              initial_prompt: str | None = None, device: str = "auto",
+              compute_type: str | None = None) -> STT:
     if backend == "mock":
         return MockSTT()
     if backend == "faster-whisper":
-        return FasterWhisperSTT(model_size, language)
+        return FasterWhisperSTT(model_size, language, initial_prompt, device, compute_type)
     raise ValueError(f"STT desconocido: {backend!r} (usa mock | faster-whisper)")
