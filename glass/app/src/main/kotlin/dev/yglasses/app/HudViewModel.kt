@@ -2,6 +2,7 @@ package dev.yglasses.app
 
 import android.app.Application
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yglasses.app.gesture.HudAction
@@ -10,10 +11,20 @@ import dev.yglasses.app.hud.CardHistory
 import dev.yglasses.app.hud.CardNav
 import dev.yglasses.app.hud.HudScreen
 import dev.yglasses.app.hud.Notice
+import dev.yglasses.app.hud.ScanScreen
+import dev.yglasses.app.scan.Decoded
+import dev.yglasses.app.scan.JpegLuminance
+import dev.yglasses.app.scan.ScanSession
+import dev.yglasses.app.scan.ScanState
+import dev.yglasses.app.scan.TestPatternFrames
 import dev.yglasses.app.tts.AndroidSpeaker
 import dev.yglasses.core.Assistant
 import dev.yglasses.core.HudState
 import dev.yglasses.core.Phase
+import dev.yglasses.scanner.CodeScanner
+import dev.yglasses.scanner.ScanContent
+import dev.yglasses.scanner.ScanFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,10 +35,17 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Estado de la pantalla que sobrevive a la recreación de la actividad: el asistente, el TTS,
- * el historial de tarjetas, la tarjeta seleccionada y los avisos.
+ * el historial de tarjetas, la tarjeta seleccionada, los avisos y el modo escaneo.
+ *
+ * **Modo escaneo** (tap con dos dedos, tecla S o extra `scan`): busca QR / códigos de barras en
+ * las fotos de la cámara que ya tiene abierta el asistente ([CameraShare]), una cada ~300 ms,
+ * y para al encontrar uno ([ScanSession]). Mientras dura, los gestos van al escáner: tap aplica
+ * una configuración de Y-Glasses (o vuelve a escanear), deslizar hacia abajo sale. Sin
+ * resultados, sale solo a los 20 s; al salir de primer plano también.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HudViewModel(app: Application) : AndroidViewModel(app) {
@@ -50,13 +68,26 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     private var lastIdleDownAt = 0L
     private var pendingAsk: String? = null
 
+    private val codeScanner by lazy { CodeScanner() }
+    /** Fuente de fotos de depuración (`scan_test_payload`); null = la cámara del asistente. */
+    private var testFrames: TestPatternFrames? = null
+    private val scan = ScanSession(
+        scope = viewModelScope,
+        grab = { testFrames.let { if (it != null) it.next() else cameraFrame() } },
+        decode = ::decodeJpeg,
+        clock = SystemClock::elapsedRealtime,
+        timeoutMs = SCAN_TIMEOUT_MS,
+    )
+
     private val live: StateFlow<HudState> = assistantFlow
         .flatMapLatest { it.state }
         .stateIn(viewModelScope, SharingStarted.Eagerly, assistant.state.value)
 
+    private val notice = combine(transientNotice, permissionNotice) { n, p -> n ?: p }
+
     val screen: StateFlow<HudScreen> =
-        combine(live, cards, cursor, transientNotice, permissionNotice) { s, c, cur, n, p ->
-            HudScreen.render(s, c, cur, n ?: p)
+        combine(live, cards, cursor, notice, scan.state) { s, c, cur, n, sc ->
+            ScanScreen.render(sc, n, SCAN_TIMEOUT_MS) ?: HudScreen.render(s, c, cur, n)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HudScreen.render(live.value, emptyList(), null, null))
 
     val serverUrl: String get() = settings.serverUrl
@@ -76,10 +107,31 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 if (s.phase == Phase.IDLE) pendingAsk?.let { pendingAsk = null; assistant.ask(it) }
             }
         }
+        viewModelScope.launch {
+            scan.state.collect { st ->
+                when (st) {
+                    is ScanState.Found -> {
+                        val r = st.decoded.result
+                        Log.i(TAG, "código ${r.format.label} (${st.decoded.totalMs} ms): ${r.content.kind}")
+                        speaker.speak(ScanScreen.speech(r.content))
+                    }
+                    ScanState.TimedOut -> {
+                        stopScan()
+                        showNotice("No he encontrado ningún código", durationMs = 3_000)
+                    }
+                    else -> Unit
+                }
+            }
+        }
     }
 
     /** Aplica una acción de gesto o tecla. */
     fun onAction(action: HudAction): Effect {
+        if (action == HudAction.SCAN) {
+            if (scan.active) stopScan() else startScan()
+            return Effect.NONE
+        }
+        if (scan.active) return onScanAction(action)
         val liveShowsNewest = CardNav.liveShowsNewest(live.value, cards.value)
         when (action) {
             HudAction.TAP -> {
@@ -101,6 +153,8 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 cursor.value = CardNav.forward(cursor.value, cards.value.size, liveShowsNewest)
             }
 
+            HudAction.SCAN -> Unit // ya tratado arriba
+
             HudAction.DOWN -> {
                 if (cursor.value != null) {
                     cursor.value = null
@@ -118,6 +172,69 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return Effect.NONE
+    }
+
+    // ── Modo escaneo ──────────────────────────────────────────────────────────
+
+    /**
+     * Entra en el modo escaneo (o lo reinicia). Cancela lo que hiciera el asistente.
+     *
+     * @param testPayload solo depuración: a los 1,5 s, en vez de la cámara, se analiza un JPEG
+     *   generado con este texto codificado en [testFormat] ([TestPatternFrames]). La actividad
+     *   solo lo pasa en compilaciones debug.
+     */
+    fun startScan(testPayload: String? = null, testFormat: ScanFormat = ScanFormat.QR_CODE) {
+        cursor.value = null
+        pendingAsk = null
+        assistant.cancel()
+        testFrames = testPayload?.let {
+            TestPatternFrames(it, testFormat, camera = ::cameraFrame, clock = SystemClock::elapsedRealtime)
+        }
+        scan.start()
+    }
+
+    /** Sale del modo escaneo y vuelve al asistente. */
+    fun stopScan() {
+        scan.stop()
+        testFrames = null
+        speaker.stop()
+    }
+
+    private fun onScanAction(action: HudAction): Effect {
+        when (action) {
+            HudAction.DOWN -> stopScan()
+            HudAction.TAP -> when (val st = scan.state.value) {
+                is ScanState.Found -> when (val c = st.decoded.result.content) {
+                    is ScanContent.Config -> applyConfig(c)
+                    else -> { speaker.stop(); scan.start() } // escanear otro
+                }
+                else -> showNotice("Apunta al código con la retícula")
+            }
+            else -> Unit // adelante / atrás no hacen nada mientras se escanea
+        }
+        return Effect.NONE
+    }
+
+    /** "Tap para usar este servidor": guarda la URL del QR con la lógica de siempre. */
+    private fun applyConfig(c: ScanContent.Config) {
+        stopScan()
+        if (setServerUrl(c.config.serverUrl)) {
+            showNotice("servidor: ${c.config.displayUrl}", durationMs = 4_000)
+            speaker.speak("Servidor cambiado")
+        }
+    }
+
+    private suspend fun cameraFrame(): ByteArray? = (assistant as? CameraShare)?.snapshot()
+
+    /** JPEG → luminancia → ZXing, fuera del hilo principal. Registra cuánto cuesta cada parte. */
+    private suspend fun decodeJpeg(jpeg: ByteArray, tryHarder: Boolean): Decoded? = withContext(Dispatchers.Default) {
+        val t0 = SystemClock.elapsedRealtime()
+        val gray = JpegLuminance.decode(jpeg) ?: return@withContext null
+        val t1 = SystemClock.elapsedRealtime()
+        val r = codeScanner.decode(gray.pixels, gray.width, gray.height, tryHarder)
+        val t2 = SystemClock.elapsedRealtime()
+        Log.d(TAG, "escaneo ${gray.width}x${gray.height}${if (tryHarder) " a fondo" else ""}: JPEG→luminancia ${t1 - t0} ms + ZXing ${t2 - t1} ms → ${r?.format?.label ?: "nada"}")
+        r?.let { Decoded(it, t2 - t0) }
     }
 
     /** Pregunta por texto. Si aún no hay conexión, se guarda y se envía al conectar. */
@@ -157,6 +274,8 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onBackground() {
         pendingAsk = null
+        // Sin cámara no hay nada que buscar; un código ya encontrado se queda en pantalla.
+        if (scan.state.value is ScanState.Scanning) stopScan()
         (assistant as? Pausable)?.pause()
     }
 
@@ -178,12 +297,15 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        scan.stop()
         (assistant as? AutoCloseable)?.close()
         speaker.close()
     }
 
     private companion object {
+        const val TAG = "HudViewModel"
         const val EXIT_WINDOW_MS = 2_500L
+        const val SCAN_TIMEOUT_MS = 20_000L
         val LIVE_INTERRUPTS = setOf(Phase.LISTENING, Phase.THINKING, Phase.ANSWER, Phase.ERROR)
     }
 }

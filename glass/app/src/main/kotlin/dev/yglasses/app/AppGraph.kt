@@ -48,23 +48,38 @@ interface Pausable {
 }
 
 /**
+ * Asistente que presta su cámara al escáner de códigos, para que el modo escaneo no abra una
+ * segunda cámara (Camera2 solo deja abrir una vez la misma cámara, y cada apertura cuesta
+ * ~0,3 s y batería).
+ */
+interface CameraShare {
+    /**
+     * Foto actual (JPEG 640×360) de la cámara que el asistente ya tiene abierta, o null si no
+     * está disponible (pausado, sin permiso, cámara aún abriéndose…). No abre nada.
+     */
+    suspend fun snapshot(): ByteArray?
+}
+
+/**
  * Asistente real: [AssistantController] (:core) + WebSocket (:client) + cámara y micro (:capture).
  *
  * Tiene su propio scope en el hilo principal, como exige [AssistantController]. [pause] libera
- * conexión, cámara y micro hasta [resume]; [close] los libera para siempre.
+ * conexión, cámara y micro hasta [resume]; [close] los libera para siempre. Comparte su cámara
+ * con el escáner ([CameraShare]).
  */
 private class RealAssistant(
     context: Context,
     private val serverUrl: String,
     speaker: Speaker,
-) : Assistant, Pausable, AutoCloseable {
+) : Assistant, Pausable, CameraShare, AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val link = OkHttpGlassLink()
+    private val camera = CameraFrameSource(context)
 
     private val controller = AssistantController(
         link = link,
-        frames = CameraFrameSource(context),
+        frames = camera,
         audio = MicAudioSource(context),
         speaker = speaker,
         scope = scope,
@@ -74,6 +89,9 @@ private class RealAssistant(
     override fun toggleListening() = controller.toggleListening()
     override fun ask(text: String) = controller.ask(text)
     override fun cancel() = controller.cancel()
+
+    /** `capture()` es seguro entre hilos y no abre la cámara: la abre/cierra el controlador. */
+    override suspend fun snapshot(): ByteArray? = camera.capture()
 
     /** Cierra cámara, micro y conexión; cancela lo que estuviera en curso. */
     override fun pause() = controller.stop()

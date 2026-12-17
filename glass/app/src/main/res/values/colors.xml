@@ -16,4 +16,6 @@
     <!-- Rojo suave: legible sin parecer una alarma. -->
     <color name="hud_error">#FFFF6B6B</color>
     <color name="hud_recording">#FFFF4D4D</color>
+    <!-- Retícula del modo escaneo: el verde del estado, a media intensidad (discreta). -->
+    <color name="hud_reticle">#996CFF8F</color>
 </resources>

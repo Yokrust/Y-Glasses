@@ -8,8 +8,9 @@ Protocolo: [`../docs/protocolo.md`](../docs/protocolo.md).
 
 ```
 :app ─────► :core ◄──── :client   (Kotlin/JVM: WebSocket OkHttp)
-  │           ▲
-  └──► :capture (Android: Camera2 + AudioRecord)
+  │  │        ▲
+  │  └──► :capture (Android: Camera2 + AudioRecord)
+  └─────► :scanner (Kotlin/JVM: ZXing, QR y códigos de barras)
 ```
 
 | Módulo | Tipo | Contenido |
@@ -17,6 +18,7 @@ Protocolo: [`../docs/protocolo.md`](../docs/protocolo.md).
 | `:core` | Kotlin/JVM | **Contratos** ([`Contracts.kt`](core/src/main/kotlin/dev/yglasses/core/Contracts.kt)), modelos del protocolo, `HudState` y `AssistantController` (la máquina de estados). Sin Android: se prueba con tests JVM. |
 | `:client` | Kotlin/JVM | `GlassLink` sobre OkHttp WebSocket: codificación JSON/binaria, reconexión con backoff, ping. |
 | `:capture` | Android lib | `FrameSource` (Camera2 → JPEG 640×360) y `AudioSource` (AudioRecord 16 kHz PCM16 + NS/AGC/AEC). |
+| `:scanner` | Kotlin/JVM | `CodeScanner` (ZXing: QR, Data Matrix, EAN-13/8, UPC-A, Code 128/39), clasificador del contenido (`ScanContent`) y escenas sintéticas para los tests. |
 | `:app` | Android app | HUD con tarjetas, gestos del touchpad, TTS, configuración del servidor y el cableado final. |
 
 **Regla:** los módulos solo se hablan a través de las interfaces de `:core`. Cambiar una firma de
@@ -69,3 +71,51 @@ en un teléfono o en las gafas.
 | Tap | Espacio / Enter | Empezar a escuchar / enviar pregunta |
 | Deslizar hacia abajo | Esc / Atrás | Cancelar / volver |
 | Deslizar adelante / atrás | → / ← | Respuesta siguiente / anterior |
+| Tap con dos dedos | S | Modo escaneo de códigos (entrar / salir) |
+
+## Escanear códigos
+
+Tap con dos dedos (o `S` en el emulador, o `--ez scan true`) abre el modo escaneo: el HUD
+muestra "Escaneando…" con una retícula y analiza una foto cada ~300 ms de la cámara que ya
+tiene abierta el asistente. Lee QR, Data Matrix, EAN-13, EAN-8, UPC-A, Code 128 y Code 39.
+Al encontrar uno, enseña el tipo y el contenido (URL, configuración de Y-Glasses, red Wi-Fi,
+producto o texto) y lo dice en voz alta. Tap: escanear otro; deslizar hacia abajo: salir. Sin
+resultados, sale solo a los 20 s, y también al salir de primer plano.
+
+| Buscando | Configuración encontrada |
+|---|---|
+| ![Escaneando](docs/screenshots/escaneo-buscando.png) | ![QR de configuración](docs/screenshots/escaneo-configuracion.png) |
+
+### QR de configuración del servidor
+
+```
+yglasses://config?server=<URL ws:// o wss://, codificada>[&token=<token, codificado>]
+```
+
+Ejemplo: `yglasses://config?server=ws%3A%2F%2F192.168.1.50%3A8000%2Fws&token=abc123` → las gafas
+usan `ws://192.168.1.50:8000/ws?token=abc123`. Al leerlo, el HUD pide "Tap para usar este
+servidor" (el token se muestra tapado). Detalles en
+[`YGlassesConfig`](scanner/src/main/kotlin/dev/yglasses/scanner/ScanContent.kt).
+
+```bash
+tools/config-qr.py ws://192.168.1.50:8000/ws --token abc123 -o servidor.png   # PNG + QR en la terminal
+```
+
+Las redes Wi-Fi solo se muestran (nombre y seguridad, nunca la clave): unirse a una red desde
+una app exige permisos de sistema (ver `ScanScreen`).
+
+### Probar en el emulador
+
+La cámara del emulador no ve códigos reales. En las compilaciones debug, `scan_test_payload`
+genera el código en memoria y lo pasa, como JPEG, por el decodificador real a los 1,5 s
+(`scan_test_format` admite `QR_CODE`, `DATA_MATRIX`, `EAN_13`, `EAN_8`, `UPC_A`, `CODE_128`, `CODE_39`):
+
+```bash
+adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload 'yglasses://config?server=ws%3A%2F%2F10.0.2.2%3A8000%2Fws'"
+adb shell "am start -n dev.yglasses/.MainActivity --es scan_test_payload 8412345678905 --es scan_test_format EAN_13"
+```
+
+Tiempos (640×360): en el emulador, JPEG→luminancia ~1 ms y ZXing ~1 ms (pasada rápida) u
+~8-16 ms (pasada a fondo, una de cada tres fotos); en un portátil, 3 ms frente a ~22 ms sin
+código. Los códigos de barras se aceptan cuando dos fotos dan el mismo texto, porque ZXing a
+veces lee un EAN equivocado con dígito de control válido.

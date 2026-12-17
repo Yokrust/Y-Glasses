@@ -55,6 +55,17 @@ object SyntheticCode {
     fun render(text: String, format: ScanFormat, scene: Scene = Scene()): ByteArray =
         draw(encode(text, format), format.is1D, scene)
 
+    /**
+     * Tamaño de módulo (≤ [maxModulePx]) para que [text] en [format] quepa con margen en una
+     * foto de [width]×[height]: 75 % del ancho y, para los 2D, 75 % del alto (deja sitio al giro).
+     */
+    fun fitModulePx(text: String, format: ScanFormat, width: Int, height: Int, maxModulePx: Float = 5f): Float {
+        val m = encode(text, format)
+        val byWidth = 0.75f * width / (m.width + 2 * PAD)
+        val byHeight = if (format.is1D) Float.MAX_VALUE else 0.75f * height / (m.height + 2 * PAD)
+        return minOf(maxModulePx, byWidth, byHeight)
+    }
+
     /** Matriz del código con su zona de silencio (1 fila para los 1D). */
     internal fun encode(text: String, format: ScanFormat): BitMatrix {
         val hints = buildMap<EncodeHintType, Any> {

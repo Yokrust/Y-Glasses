@@ -56,8 +56,8 @@ data class ScanResult(
  * Dos pasadas:
  * - **Rápida** (por defecto): ZXing sin `TRY_HARDER`. Recorre una de cada pocas filas buscando
  *   patrones. Encuentra los QR y los códigos de barras horizontales que ocupan una parte
- *   razonable de la foto, en ~5-15 ms en un portátil (ver `CodeScannerTest`, que imprime los
- *   tiempos medidos).
+ *   razonable de la foto en ~3 ms en un portátil y ~1-2 ms en el emulador (ver `CodeScannerTest`,
+ *   que imprime los tiempos medidos).
  * - **A fondo** (`tryHarder = true`): ZXing con `TRY_HARDER` (recorre todas las filas y, para
  *   los códigos de barras, prueba también la imagen girada 90°) y, si no encuentra nada, otra
  *   pasada solo de QR y Data Matrix sobre la imagen suavizada (media 3×3, ~2 ms): con ruido, el

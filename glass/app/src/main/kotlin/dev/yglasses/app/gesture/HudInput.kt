@@ -15,6 +15,9 @@ enum class HudAction {
 
     /** Deslizar adelante: tarjeta siguiente (más reciente). */
     FORWARD,
+
+    /** Tap con dos dedos: entrar en el modo escaneo de códigos (o salir de él). */
+    SCAN,
 }
 
 /** Traducción de gestos y teclas a [HudAction]. Funciones puras para poder probarlas en la JVM. */
@@ -26,6 +29,7 @@ object HudInput {
         GlassGestureDetector.Gesture.SWIPE_DOWN -> HudAction.DOWN
         GlassGestureDetector.Gesture.SWIPE_BACKWARD -> HudAction.BACKWARD
         GlassGestureDetector.Gesture.SWIPE_FORWARD -> HudAction.FORWARD
+        GlassGestureDetector.Gesture.TWO_FINGER_TAP -> HudAction.SCAN
         else -> null
     }
 
@@ -35,6 +39,7 @@ object HudInput {
      * - Espacio, Enter, DPAD_CENTER y CAMERA (botón de la Glass) = tap.
      * - Esc y Atrás = deslizar hacia abajo.
      * - ← / → = deslizar atrás / adelante.
+     * - S = tap con dos dedos (modo escaneo).
      */
     fun fromKeyCode(keyCode: Int): HudAction? = when (keyCode) {
         KeyEvent.KEYCODE_SPACE,
@@ -50,6 +55,7 @@ object HudInput {
 
         KeyEvent.KEYCODE_DPAD_LEFT -> HudAction.BACKWARD
         KeyEvent.KEYCODE_DPAD_RIGHT -> HudAction.FORWARD
+        KeyEvent.KEYCODE_S -> HudAction.SCAN
         else -> null
     }
 }

@@ -55,6 +55,7 @@ class HudRenderer(private val b: ActivityMainBinding) {
         b.meta.text = s.meta
         b.meta.setTextColor(statusColor)
         setRecording(s.recording)
+        b.reticle.visibility = if (s.reticle) View.VISIBLE else View.GONE
 
         if (s.sceneKey != lastScene) {
             if (lastScene != null) animateIn()
