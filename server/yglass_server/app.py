@@ -16,6 +16,7 @@ from . import __version__
 from .config import Settings
 from .session import Session
 from .stt import STT, build_stt
+from .teleprompter import router as scripts_router
 from .vlm import VLM, build_vlm
 
 log = logging.getLogger("yglass")
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
         yield
 
     app = FastAPI(title="Y-Glasses server", version=__version__, lifespan=lifespan)
+    app.include_router(scripts_router(settings))  # guiones del teleprompter: /api/scripts
 
     @app.get("/")
     async def simulator() -> FileResponse:

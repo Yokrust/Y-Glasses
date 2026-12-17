@@ -45,6 +45,22 @@
   .ok { color: var(--green); } .bad { color: var(--red); }
   #log { height: 120px; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #9a9a9a;
          white-space: pre-wrap; width: 640px; margin-top: 16px; }
+  /* Teleprompter: capa sobre el HUD, mismas medidas que TeleprompterView en la app */
+  #tp { position: absolute; inset: 0; background: #000; display: none; flex-direction: column;
+        padding: 15px 27px 12px; font-family: Roboto, system-ui, sans-serif; }
+  #hud.tp-on #tp { display: flex; }
+  #tp .head { display: flex; justify-content: space-between; color: #8a8a8a; font-size: 19px; }
+  #tp .rows { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+  #tp .row { font-size: 32px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+             line-height: 1.25; min-height: 40px; }
+  #tp .prev { color: #5a5a5a; } #tp .cur { color: #fff; } #tp .next { color: #a8a8a8; } #tp .later { color: #707070; }
+  #tp .heading { color: var(--amber); } #tp .read { color: #8c8c8c; }
+  #tp .item { color: #9a9a9a; } #tp .sel { color: #fff; } #tp .msg { color: #9a9a9a; white-space: normal; font-size: 26px; }
+  #tp .foot { display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--green); }
+  #tp .foot.paused { color: var(--amber); } #tp .foot.dim { color: #8a8a8a; } #tp .foot.err { color: var(--red); }
+  #tp .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; animation: pulse .9s infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: .25; } }
+  select { width: 100%; background: #111; color: #eee; border: 1px solid #3a3a3a; border-radius: 6px; padding: 7px; font: inherit; }
   kbd { background: #2b2b2b; border: 1px solid #444; border-radius: 3px; padding: 0 4px; font-size: 12px; }
 </style>
 </head>
@@ -58,6 +74,11 @@
       <div class="transcript" id="transcript"></div>
       <div class="answer" id="answer">Pulsa <b>Activar cámara y micro</b> y mantén <b>Espacio</b> para hablar.</div>
       <div class="status" id="status"><span id="statusText">conectando…</span><span id="clock"></span></div>
+      <div id="tp">
+        <div class="head"><span id="tpTitle"></span><span id="tpMeta"></span></div>
+        <div class="rows" id="tpRows"></div>
+        <div class="foot" id="tpFoot"><span class="dot" id="tpDot"></span><span id="tpStatus"></span></div>
+      </div>
     </div>
     <div id="log" class="card"></div>
   </div>
@@ -76,6 +97,23 @@
         <label><input type="checkbox" id="sendImg" checked> Enviar imagen</label>
         <label><input type="checkbox" id="tts" checked> Voz (TTS)</label>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Teleprompter</h2>
+      <select id="tpSelect"><option value="">(cargando guiones…)</option></select>
+      <div class="row"><button id="tpBtn" class="primary">Empezar a leer</button><button id="tpExitBtn">Salir</button></div>
+      <div class="row"><input type="text" id="tpInject" placeholder="simular parcial (sin micro) + Enter"></div>
+      <div class="row"><label style="flex:2">Audio como micro: <input type="file" id="tpAudio" accept="audio/*"></label></div>
+      <div class="row"><label><input type="checkbox" id="tpMonitor" checked> Oír el archivo</label></div>
+      <table style="margin-top:8px">
+        <tr><td>Parciales</td><td id="tp_n">–</td></tr>
+        <tr><td>STT por parcial (mediana)</td><td id="tp_stt">–</td></tr>
+        <tr><td>Posición</td><td id="tp_pos">–</td></tr>
+      </table>
+      <p class="sub" style="margin:8px 0 0">
+        <kbd>T</kbd> empezar · <kbd>Espacio</kbd> pausa · <kbd>←</kbd>/<kbd>→</kbd> frase · <kbd>↑</kbd> lista · <kbd>Esc</kbd> salir
+      </p>
     </div>
 
     <div class="card">
@@ -115,7 +153,7 @@ const WORKLET = `
   }
   registerProcessor('capture', Capture);`;
 
-let ws = null, media = null, audioCtx = null;
+let ws = null, media = null, audioCtx = null, captureNode = null;
 let recording = false, chunks = [], chunkLen = 0;
 let tQuery = 0, answerBuf = '';
 
@@ -140,11 +178,16 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws` + (token ? `?token=${encodeURIComponent(token)}` : ''));
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { setStatus('conectado'); log('conectado'); ws.send(JSON.stringify({type: 'hello', client: 'web-sim'})); };
-  ws.onclose = () => { setStatus('sin conexión · reintentando…', true); setTimeout(connect, 2000); };
+  ws.onopen = () => {
+    setStatus('conectado'); log('conectado'); ws.send(JSON.stringify({type: 'hello', client: 'web-sim'}));
+    tpLoadList();
+    tpSync();  // el servidor perdió la escucha al cortarse: se vuelve a empezar
+  };
+  ws.onclose = () => { setStatus('sin conexión · reintentando…', true); tp.streaming = false; if (tp.active) tpRender(); setTimeout(connect, 2000); };
   ws.onmessage = (ev) => handle(JSON.parse(ev.data));
 }
 $('token').addEventListener('change', () => ws && ws.close());
+const tokenQuery = () => { const t = $('token').value.trim(); return t ? `?token=${encodeURIComponent(t)}` : ''; };
 
 function handle(m) {
   switch (m.type) {
@@ -154,7 +197,11 @@ function handle(m) {
         `<br>HUD: ${m.hud.max_lines} líneas × ${m.hud.chars_per_line} car.`;
       break;
     case 'transcript':
+      if (tp.active) break;
       $('transcript').textContent = m.text ? `“${m.text}”` : '';
+      break;
+    case 'transcript_partial':
+      tpOnPartial(m);
       break;
     case 'answer_delta':
       answerBuf += m.text; setAnswer(answerBuf, true);
@@ -174,6 +221,7 @@ function handle(m) {
       break;
     }
     case 'error':
+      if (tp.active) { tp.notice = m.message; tpRender(); }
       setStatus(`⚠ ${m.message}`, true); log(`error ${m.code}: ${m.message}`);
       break;
   }
@@ -195,16 +243,23 @@ async function startMedia() {
     });
   } catch (e) { log(`sin acceso a cámara/micro: ${e.message}`); setStatus('sin cámara/micro', true); return; }
   $('cam').srcObject = media;
-  try { audioCtx = new AudioContext({sampleRate: 16000}); } catch { audioCtx = new AudioContext(); }
-  await audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
-  const node = new AudioWorkletNode(audioCtx, 'capture');
-  node.port.onmessage = (e) => { if (recording) pushAudio(e.data); };
-  const mute = audioCtx.createGain(); mute.gain.value = 0;
-  audioCtx.createMediaStreamSource(media).connect(node).connect(mute).connect(audioCtx.destination);
+  await ensureAudioGraph();
+  audioCtx.createMediaStreamSource(media).connect(captureNode);
   $('mediaBtn').textContent = 'Cámara y micro activos'; $('mediaBtn').disabled = true;
   $('talkBtn').disabled = false;
   setAnswer('Mantén Espacio (o el botón) y habla.');
   log(`micro a ${audioCtx.sampleRate} Hz`);
+}
+
+/** Contexto de audio a 16 kHz y nodo de captura (micro o archivo de audio lo alimentan). */
+async function ensureAudioGraph() {
+  if (captureNode) return;
+  try { audioCtx = new AudioContext({sampleRate: 16000}); } catch { audioCtx = new AudioContext(); }
+  await audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
+  captureNode = new AudioWorkletNode(audioCtx, 'capture');
+  captureNode.port.onmessage = (e) => { if (recording || tp.streaming) pushAudio(e.data); };
+  const mute = audioCtx.createGain(); mute.gain.value = 0;
+  captureNode.connect(mute).connect(audioCtx.destination);
 }
 
 function pushAudio(f32) {
@@ -281,12 +336,398 @@ $('talkBtn').addEventListener('pointerleave', talkEnd);
 $('question').addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(); });
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.target.tagName === 'SELECT') return;
+  if (tp.active) {  // gestos del teleprompter: tap, adelante/atrás, arriba, abajo
+    const k = {' ': 'tap', ArrowRight: 'fwd', ArrowLeft: 'back', ArrowUp: 'up', Escape: 'exit'}[e.key];
+    if (k) { e.preventDefault(); if (!e.repeat) tpAction(k); }
+    return;
+  }
+  if (e.key === 't' || e.key === 'T') { e.preventDefault(); tpStart($('tpSelect').value); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) talkStart(); }
   if (e.key === 'Escape') cancel();
 });
 document.addEventListener('keyup', (e) => {
+  if (tp.active) return;
   if (e.code === 'Space' && !(e.target.tagName === 'INPUT' && e.target.type === 'text')) { e.preventDefault(); talkEnd(); }
 });
+
+// ---------- Teleprompter ----------
+// Port a JS de :core (SpanishText, Script, ScriptLayout, ReadingTracker): mismo algoritmo y
+// mismos parámetros. Si cambias uno, cambia el otro.
+const TPX = (() => {
+  const UNITS = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once',
+    'doce', 'trece', 'catorce', 'quince', 'dieciseis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno',
+    'veintidos', 'veintitres', 'veinticuatro', 'veinticinco', 'veintiseis', 'veintisiete', 'veintiocho', 'veintinueve'];
+  const TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+  const HUNDREDS = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos',
+    'setecientos', 'ochocientos', 'novecientos'];
+  const STOP = new Set(['a', 'al', 'con', 'de', 'del', 'e', 'el', 'en', 'es', 'la', 'las', 'le', 'lo', 'los', 'mi', 'me',
+    'no', 'o', 'para', 'por', 'que', 'se', 'si', 'su', 'sus', 'te', 'tu', 'uno', 'unos', 'unas', 'y', 'ya']);
+  const RULES = [['ch', 'X'], ['ll', 'y'], ['qu', 'k'], ['gue', 'Ge'], ['gui', 'Gi'], ['ce', 'se'], ['ci', 'si'],
+    ['ge', 'je'], ['gi', 'ji'], ['h', ''], ['v', 'b'], ['z', 's'], ['c', 'k'], ['w', 'u'], ['x', 'ks'], ['X', 'ch'], ['G', 'g']];
+  const UNIFY = {un: 'uno', una: 'uno'};
+
+  function below1000(n) {
+    const out = [], h = Math.floor(n / 100), r = n % 100;
+    if (h > 0) out.push(h === 1 && r === 0 ? 'cien' : HUNDREDS[h]);
+    if (r > 0) {
+      if (r < 30) out.push(UNITS[r]);
+      else { out.push(TENS[Math.floor(r / 10)]); if (r % 10) out.push('y', UNITS[r % 10]); }
+    }
+    return out;
+  }
+  function numberWords(n) {
+    if (n === 0) return ['cero'];
+    const out = [], mil = Math.floor(n / 1e6), th = Math.floor(n / 1000) % 1000, rest = n % 1000;
+    if (mil > 0) { if (mil === 1) out.push('uno', 'millon'); else out.push(...below1000(mil), 'millones'); }
+    if (th > 0) { if (th !== 1) out.push(...below1000(th)); out.push('mil'); }
+    if (rest > 0) out.push(...below1000(rest));
+    return out;
+  }
+  function tokens(text) {
+    const plain = text.toLowerCase().normalize('NFD').replace(/\p{Mn}+/gu, '');
+    const out = [];
+    for (const raw of plain.split(/[^a-z0-9]+/)) {
+      if (!raw) continue;
+      for (const part of raw.split(/(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/)) {
+        if (!part) continue;
+        if (/^\d/.test(part)) {
+          const n = part.replace(/^0+/, '') || '0';
+          if (n.length <= 9) out.push(...numberWords(Number(n))); else out.push(part);
+        } else out.push(UNIFY[part] || part);
+      }
+    }
+    return out;
+  }
+  function phonetic(word) {
+    let w = word;
+    for (const [a, b] of RULES) w = w.split(a).join(b);
+    let o = '';
+    for (const c of w) if (!o || o[o.length - 1] !== c) o += c;
+    return o;
+  }
+  function lev(a, b) {
+    let prev = Array.from({length: b.length + 1}, (_, i) => i), cur = new Array(b.length + 1);
+    for (let i = 1; i <= a.length; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= b.length; j++)
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      [prev, cur] = [cur, prev];
+    }
+    return prev[b.length];
+  }
+  function similarity(a, b) {
+    if (a === b) return 1;
+    if (!a || !b) return 0;
+    return 1 - lev(a, b) / Math.max(a.length, b.length);
+  }
+
+  /** Palabras numeradas como en el servidor y en :core (separadas por espacios, párrafo a párrafo). */
+  function makeScript(s) {
+    const words = [];
+    s.paragraphs.forEach((p, pi) => {
+      let newSentence = true;
+      for (const w of p.text.split(/\s+/)) {
+        if (!w) continue;
+        words.push({text: w, paragraph: pi, heading: !!p.heading, sentenceStart: newSentence});
+        newSentence = '.!?:;…'.includes(w[w.length - 1]);
+      }
+    });
+    const starts = words.map((w, i) => w.sentenceStart ? i : -1).filter((i) => i >= 0);
+    return {
+      id: s.id, title: s.title, words,
+      nextSentence: (pos) => starts.find((i) => i > pos) ?? words.length,
+      previousSentence(pos) {
+        const cur = [...starts].reverse().find((i) => i <= pos);
+        if (cur === undefined) return 0;
+        if (pos - cur > 2) return cur;
+        return [...starts].reverse().find((i) => i < cur) ?? 0;
+      },
+    };
+  }
+  function layout(script, cpl) {
+    const lines = [], w = script.words;
+    let i = 0;
+    while (i < w.length) {
+      const start = i;
+      let len = w[i].text.length;
+      i++;
+      while (i < w.length && w[i].paragraph === w[start].paragraph && len + 1 + w[i].text.length <= cpl) {
+        len += 1 + w[i].text.length; i++;
+      }
+      lines.push({start, end: i, text: w.slice(start, i).map((x) => x.text).join(' '), heading: w[start].heading});
+    }
+    lines.lineOf = (pos) => {
+      const p = Math.max(0, Math.min(pos, w.length));
+      const idx = lines.findIndex((l) => p < l.end);
+      return idx < 0 ? lines.length - 1 : idx;
+    };
+    return lines;
+  }
+
+  const CFG = {
+    matchThreshold: 0.7, contentMatch: 2.0, stopMatch: 0.5, mismatch: -1.0, gap: -0.7, tailPenalty: 0.6,
+    maxTranscriptTokens: 24, nearBack: 4, nearAhead: 30, nearMinScore: 3.0, nearMinContent: 1,
+    farMinScore: 8.0, farMinContent: 4, farMargin: 3.0, farImmediateScore: 16.0, minBackJump: 15,
+    confirmTolerance: 14, cooldownUpdates: 3,
+  };
+
+  class Tracker {
+    constructor(script) {
+      this.script = script;
+      this.keys = []; this.stop = []; this.tokenWord = []; this.wordToken = [];
+      script.words.forEach((word, w) => {
+        this.wordToken[w] = this.keys.length;
+        for (const t of tokens(word.text)) { this.keys.push(phonetic(t)); this.stop.push(STOP.has(t)); this.tokenWord.push(w); }
+      });
+      this.wordToken[script.words.length] = this.keys.length;
+      this.position = 0; this.pending = null; this.cooldown = 0;
+    }
+    get finished() { return this.position >= this.script.words.length; }
+    jumpTo(p) {
+      this.position = Math.max(0, Math.min(p, this.script.words.length));
+      this.pending = null; this.cooldown = CFG.cooldownUpdates;
+    }
+    update(partial) {
+      if (this.cooldown > 0) this.cooldown--;
+      const toks = tokens(partial).slice(-CFG.maxTranscriptTokens);
+      if (!toks.length || !this.keys.length) return {position: this.position, kind: 'NO_MATCH', score: 0};
+      const cands = this.align(toks.map(phonetic), toks.map((t) => STOP.has(t)));
+      const here = this.wordToken[this.position];
+      const lo = here - CFG.nearBack - 1, hi = here + CFG.nearAhead;
+      const better = (c, o) => !o || c.score > o.score || (c.score === o.score && c.end > o.end);
+      let near = null, far = null;
+      for (const c of cands) {
+        if (c.end >= lo && c.end <= hi) {
+          if (c.score >= CFG.nearMinScore && c.content >= CFG.nearMinContent && better(c, near)) near = c;
+        } else if (c.score >= CFG.farMinScore && c.content >= CFG.farMinContent && better(c, far)) {
+          if (c.end >= here || here - c.end >= CFG.minBackJump) far = c;
+        }
+      }
+      if (far && this.cooldown === 0 && (!near || far.score >= near.score + CFG.farMargin)) {
+        const prev = this.pending;
+        const confirmed = prev !== null && far.end >= prev - 3 && far.end <= prev + CFG.confirmTolerance;
+        if (confirmed || far.score >= CFG.farImmediateScore) {
+          this.pending = null; this.position = this.tokenWord[far.end] + 1;
+          return {position: this.position, kind: 'JUMP', score: far.score};
+        }
+        this.pending = far.end;
+        return {position: this.position, kind: 'PENDING_JUMP', score: far.score};
+      }
+      this.pending = null;
+      if (!near) return {position: this.position, kind: 'NO_MATCH', score: 0};
+      const target = this.tokenWord[near.end] + 1;
+      if (target > this.position) { this.position = target; return {position: target, kind: 'ADVANCE', score: near.score}; }
+      return {position: this.position, kind: 'STAY', score: near.score};
+    }
+    align(t, tStop) {
+      const m = t.length, n = this.keys.length;
+      let prevH = new Float64Array(n + 1), prevC = new Int32Array(n + 1);
+      let curH = new Float64Array(n + 1), curC = new Int32Array(n + 1);
+      const best = new Float64Array(n).fill(-Infinity), bestC = new Int32Array(n);
+      for (let i = 1; i <= m; i++) {
+        curH[0] = 0; curC[0] = 0;
+        const ti = t[i - 1], tail = (m - i) * CFG.tailPenalty;
+        for (let j = 1; j <= n; j++) {
+          const sim = similarity(ti, this.keys[j - 1]);
+          const isMatch = sim >= CFG.matchThreshold, isStop = this.stop[j - 1] || tStop[i - 1];
+          const s = !isMatch ? (isStop ? CFG.mismatch / 2 : CFG.mismatch)
+            : isStop ? CFG.stopMatch
+            : CFG.contentMatch * (0.5 + 0.5 * (sim - CFG.matchThreshold) / (1 - CFG.matchThreshold));
+          const diag = prevH[j - 1] + s, up = prevH[j] + CFG.gap, left = curH[j - 1] + CFG.gap;
+          let h = 0, c = 0;
+          if (diag > h) { h = diag; c = prevC[j - 1] + (isMatch && !isStop ? 1 : 0); }
+          if (up > h) { h = up; c = prevC[j]; }
+          if (left > h) { h = left; c = curC[j - 1]; }
+          curH[j] = h; curC[j] = c;
+          if (isMatch && h === diag && h > 0 && h - tail > best[j - 1]) { best[j - 1] = h - tail; bestC[j - 1] = c; }
+        }
+        [prevH, curH] = [curH, prevH]; [prevC, curC] = [curC, prevC];
+      }
+      const out = [];
+      for (let j = 0; j < n; j++) if (best[j] > 0) out.push({end: j, score: best[j], content: bestC[j]});
+      return out;
+    }
+  }
+  return {tokens, phonetic, similarity, makeScript, layout, Tracker};
+})();
+
+const TP_CHARS = 32;  // como TeleprompterController.CHARS_PER_LINE
+const tp = {active: false, list: [], choosing: false, selected: 0, script: null, lines: null, tracker: null,
+            paused: false, streaming: false, awaitingFresh: false, lastSeq: 0, notice: null, stt: [], n: 0};
+
+async function tpLoadList() {
+  try {
+    const r = await fetch('/api/scripts' + tokenQuery());
+    if (!r.ok) throw new Error(r.status === 401 ? 'token no válido' : `HTTP ${r.status}`);
+    tp.list = (await r.json()).scripts;
+    const sel = $('tpSelect'), keep = sel.value;
+    sel.innerHTML = tp.list.map((s) => `<option value="${s.id}">${s.title} · ${s.words} palabras</option>`).join('')
+      || '<option value="">(no hay guiones)</option>';
+    if (keep) sel.value = keep;
+  } catch (e) { $('tpSelect').innerHTML = `<option value="">(sin guiones: ${e.message})</option>`; }
+}
+
+/** Entra en el modo; sin id, muestra la lista como en las gafas. */
+async function tpStart(id) {
+  tp.active = true; tp.notice = null;
+  $('hud').classList.add('tp-on');
+  if (!id) { tp.choosing = true; tp.selected = 0; tpStopStream(); tpRender(); return; }
+  tp.choosing = false;
+  tpRender('abriendo guion…');
+  try {
+    const r = await fetch(`/api/scripts/${encodeURIComponent(id)}` + tokenQuery());
+    if (!r.ok) throw new Error(r.status === 404 ? 'no existe ese guion' : `HTTP ${r.status}`);
+    const s = await r.json();
+    tp.script = TPX.makeScript(s); tp.lines = TPX.layout(tp.script, TP_CHARS); tp.tracker = new TPX.Tracker(tp.script);
+    tp.paused = false; tp.stt = []; tp.n = 0;
+    log(`teleprompter: «${s.title}» (${tp.script.words.length} palabras)`);
+    if (!captureNode && !media) log('sin micro: pulsa «Activar cámara y micro» o elige un archivo de audio');
+    tpSync();
+  } catch (e) { tp.script = null; tpRender(`no pude abrir el guion: ${e.message}`); }
+}
+
+function tpExit() {
+  tpStopStream();
+  Object.assign(tp, {active: false, choosing: false, script: null, tracker: null});
+  $('hud').classList.remove('tp-on');
+  log('teleprompter: salir');
+}
+
+function tpAction(k) {
+  if (k === 'exit') return tpExit();
+  if (tp.choosing) {
+    if (k === 'fwd') tp.selected = Math.min(tp.selected + 1, tp.list.length - 1);
+    if (k === 'back') tp.selected = Math.max(tp.selected - 1, 0);
+    if (k === 'tap' && tp.list[tp.selected]) return tpStart(tp.list[tp.selected].id);
+    return tpRender();
+  }
+  if (!tp.tracker) return;
+  const pos = tp.tracker.position;
+  if (k === 'up') return tpStart(null);
+  if (k === 'tap') {
+    if (tp.tracker.finished) { tp.tracker.jumpTo(0); tp.paused = false; tpRestart(); }
+    else tp.paused = !tp.paused;
+  }
+  if (k === 'fwd') { tp.tracker.jumpTo(tp.script.nextSentence(pos)); tpRestart(); }
+  if (k === 'back') { tp.tracker.jumpTo(tp.script.previousSentence(pos)); tpRestart(); }
+  tp.notice = null;
+  tpSync();
+}
+
+/** Tras mover a mano: nueva escucha, para que la ventana de audio no traiga lo de antes. */
+function tpRestart() { if (tp.streaming) tpSendListenStart(); }
+
+/** Enciende o apaga la transmisión según el estado (como TeleprompterController.syncStreaming). */
+function tpSync() {
+  const should = tp.active && !!tp.tracker && !tp.paused && !tp.tracker.finished && ws && ws.readyState === 1;
+  if (should && !tp.streaming) tpStartStream();
+  if (!should && tp.streaming) tpStopStream();
+  tpRender();
+}
+
+function tpSendListenStart() {
+  ws.send(JSON.stringify({type: 'listen_start', sample_rate: audioCtx ? audioCtx.sampleRate : 16000,
+                          partial: true, mode: 'dictation'}));
+  tp.awaitingFresh = true; tp.lastSeq = 0;
+}
+function tpStartStream() {
+  if (audioCtx) audioCtx.resume();
+  chunks = []; chunkLen = 0;
+  tpSendListenStart();
+  tp.streaming = true;
+}
+function tpStopStream() {
+  if (!tp.streaming) return;
+  tp.streaming = false; chunks = []; chunkLen = 0;
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({type: 'cancel'}));
+}
+
+function tpOnPartial(m) {
+  if (!tp.active || !tp.streaming) return;
+  if (tp.awaitingFresh) { if (m.seq > 1) return; tp.awaitingFresh = false; }
+  else if (m.seq >= 1 && m.seq <= tp.lastSeq) return;
+  tp.lastSeq = m.seq;
+  tp.n++; if (m.stt_ms != null) tp.stt.push(m.stt_ms);
+  tpApply(m.text, m);
+}
+
+function tpApply(text, m = {}) {
+  if (!tp.tracker) return;
+  const u = tp.tracker.update(text);
+  log(`parcial${m.seq ? ' #' + m.seq : ''}${m.stt_ms != null ? ` (${m.stt_ms} ms)` : ''}: «${text}» → ${u.position}/${tp.script.words.length} ${u.kind}`);
+  if (tp.tracker.finished) tpSync(); else tpRender();
+}
+
+function tpRender(message) {
+  const rows = [];
+  let title = 'Teleprompter', meta = '', status = '', cls = '', dot = false;
+  if (message || (!tp.choosing && !tp.script)) {
+    rows.push(`<div class="row msg">${message || 'cargando…'}</div>`);
+    status = '↓ salir'; cls = 'dim';
+  } else if (tp.choosing) {
+    title = 'Elige un guion'; meta = `${tp.selected + 1}/${tp.list.length}`;
+    const first = Math.max(0, Math.min(tp.selected - 1, tp.list.length - 4));
+    tp.list.slice(first, first + 4).forEach((s, i) => {
+      const sel = first + i === tp.selected;
+      rows.push(`<div class="row ${sel ? 'sel' : 'item'}">${sel ? '▸ ' : '&nbsp;&nbsp; '}${s.title} · ${s.minutes < 1 ? '&lt;1' : Math.round(s.minutes)} min</div>`);
+    });
+    status = 'Espacio leer · ←/→ elegir · Esc salir';
+  } else {
+    const t = tp.tracker, pos = t.position, cur = tp.lines.lineOf(pos);
+    title = tp.script.title;
+    meta = `${Math.round(100 * pos / Math.max(1, tp.script.words.length))} %`;
+    for (let i = cur - 1; i <= cur + 2; i++) {
+      const l = tp.lines[i];
+      if (!l) { rows.push('<div class="row"></div>'); continue; }
+      let role = i < cur ? 'prev' : i === cur ? (t.finished ? 'prev' : 'cur') : i === cur + 1 ? 'next' : 'later';
+      if (l.heading && role !== 'prev') role += ' heading';
+      let html = esc(l.text);
+      if (role === 'cur' && pos > l.start) {
+        const n = tp.script.words.slice(l.start, Math.min(pos, l.end)).map((w) => w.text).join(' ').length;
+        html = `<span class="read">${esc(l.text.slice(0, n))}</span>${esc(l.text.slice(n))}`;
+      }
+      rows.push(`<div class="row ${role}">${html}</div>`);
+    }
+    if (tp.notice) { status = tp.notice; cls = 'err'; }
+    else if (t.finished) status = 'fin del guion · Espacio para empezar de nuevo · Esc salir';
+    else if (!ws || ws.readyState !== 1) { status = 'conectando…'; cls = 'dim'; }
+    else if (tp.paused) { status = 'en pausa · Espacio para seguir'; cls = 'paused'; }
+    else status = 'siguiendo tu voz · Espacio para pausar';
+    dot = tp.streaming;
+    $('tp_pos').textContent = `${pos} / ${tp.script.words.length}`;
+  }
+  $('tpTitle').textContent = title; $('tpMeta').textContent = meta;
+  $('tpRows').innerHTML = rows.join('');
+  $('tpStatus').textContent = status; $('tpFoot').className = 'foot ' + cls;
+  $('tpDot').style.display = dot ? '' : 'none';
+  $('tp_n').textContent = tp.n || '–';
+  const st = [...tp.stt].sort((a, b) => a - b);
+  $('tp_stt').textContent = st.length ? `${st[Math.floor(st.length / 2)]} ms (máx ${st[st.length - 1]})` : '–';
+}
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+
+/** Archivo de audio como micrófono: se reproduce en tiempo real hacia el nodo de captura. */
+async function tpUseAudioFile(file) {
+  await ensureAudioGraph();
+  await audioCtx.resume();
+  const buf = await audioCtx.decodeAudioData(await file.arrayBuffer());
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(captureNode);
+  if ($('tpMonitor').checked) src.connect(audioCtx.destination);
+  src.onended = () => log('fin del archivo de audio');
+  src.start();
+  log(`audio «${file.name}»: ${buf.duration.toFixed(1)} s como micrófono`);
+}
+
+$('tpBtn').onclick = () => tpStart($('tpSelect').value);
+$('tpExitBtn').onclick = () => tp.active && tpExit();
+$('tpInject').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.value.trim()) { tpApply(e.target.value.trim()); e.target.value = ''; }
+});
+$('tpAudio').addEventListener('change', (e) => e.target.files[0] && tpUseAudioFile(e.target.files[0]));
+window.TPX = TPX;  // para depurar desde la consola
 
 connect();
 </script>

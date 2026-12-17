@@ -1,0 +1,724 @@
+{
+ "script": {
+  "id": "cambio-filtro-hidraulico",
+  "title": "Cambio del filtro hidráulico",
+  "paragraphs": [
+   {
+    "text": "Este procedimiento explica cómo cambiar el filtro de retorno del grupo hidráulico. Necesitas guantes, gafas de protección, una bandeja de goteo y un filtro nuevo de la misma referencia.",
+    "heading": false
+   },
+   {
+    "text": "Preparación",
+    "heading": true
+   },
+   {
+    "text": "1. Detén la máquina y espera a que se pare la bomba por completo.",
+    "heading": false
+   },
+   {
+    "text": "2. Pon el interruptor general en apagado y coloca tu candado de bloqueo.",
+    "heading": false
+   },
+   {
+    "text": "3. Abre la válvula de purga y comprueba en el manómetro que la presión ha bajado a cero.",
+    "heading": false
+   },
+   {
+    "text": "4. Coloca la bandeja de goteo debajo de la carcasa del filtro.",
+    "heading": false
+   },
+   {
+    "text": "Desmontaje",
+    "heading": true
+   },
+   {
+    "text": "5. Afloja la tapa de la carcasa girando hacia la izquierda, despacio, para que salga el aire.",
+    "heading": false
+   },
+   {
+    "text": "6. Saca el cartucho usado y déjalo escurrir dentro de la bandeja.",
+    "heading": false
+   },
+   {
+    "text": "7. Revisa la junta tórica de la tapa. Si está agrietada o deformada, cámbiala también.",
+    "heading": false
+   },
+   {
+    "text": "8. Limpia el interior de la carcasa con un trapo que no suelte pelusa.",
+    "heading": false
+   },
+   {
+    "text": "Montaje",
+    "heading": true
+   },
+   {
+    "text": "9. Lubrica la junta nueva con unas gotas de aceite limpio del mismo circuito.",
+    "heading": false
+   },
+   {
+    "text": "10. Introduce el cartucho nuevo hasta que asiente en el fondo.",
+    "heading": false
+   },
+   {
+    "text": "11. Enrosca la tapa a mano y apriétala con la llave dinamométrica a veinticinco newton metro.",
+    "heading": false
+   },
+   {
+    "text": "12. Cierra la válvula de purga.",
+    "heading": false
+   },
+   {
+    "text": "Puesta en marcha",
+    "heading": true
+   },
+   {
+    "text": "13. Retira tu candado, conecta el interruptor general y arranca la bomba en vacío durante dos minutos.",
+    "heading": false
+   },
+   {
+    "text": "14. Comprueba que no hay fugas alrededor de la tapa y que el indicador de colmatación está en verde.",
+    "heading": false
+   },
+   {
+    "text": "15. Anota la fecha y las horas de funcionamiento en la hoja de mantenimiento.",
+    "heading": false
+   },
+   {
+    "text": "Fin del procedimiento. Lleva el cartucho usado al contenedor de residuos con aceite.",
+    "heading": false
+   }
+  ]
+ },
+ "scenario": "salto",
+ "voice": "Mónica",
+ "model": "base",
+ "window_ms": 4000,
+ "interval_ms": 800,
+ "audio_ms": 83362,
+ "partials": [
+  {
+   "t_ms": 800,
+   "text": "Este es el próximo.",
+   "truth": 1,
+   "stt_ms": 444
+  },
+  {
+   "t_ms": 1600,
+   "text": "Este procedimiento explica...",
+   "truth": 2,
+   "stt_ms": 529
+  },
+  {
+   "t_ms": 2400,
+   "text": "Este procedimiento explica cómo cambiar...",
+   "truth": 4,
+   "stt_ms": 501
+  },
+  {
+   "t_ms": 3200,
+   "text": "Este procedimiento explica cómo cambiar el filtro de ret...",
+   "truth": 7,
+   "stt_ms": 579
+  },
+  {
+   "t_ms": 4000,
+   "text": "Este procedimiento explica cómo cambiar el filtro de retorno del grupo hidrá...",
+   "truth": 10,
+   "stt_ms": 583
+  },
+  {
+   "t_ms": 4800,
+   "text": "El procedimiento explica cómo cambiar el filtro de retorno del grupo hidráulico.",
+   "truth": 11,
+   "stt_ms": 584
+  },
+  {
+   "t_ms": 5600,
+   "text": "La pica como cambiar el filtro de retorno del grupo hidráulico. Necesitas buen.",
+   "truth": 13,
+   "stt_ms": 551
+  },
+  {
+   "t_ms": 6400,
+   "text": "El filtro de retorno del grupo hidráulico, necesitas guantes, gafas...",
+   "truth": 16,
+   "stt_ms": 670
+  },
+  {
+   "t_ms": 7200,
+   "text": "Tornillo, tuerca, arandela, llave, milímetros, cartel, letrero, inglés. Tornillo, llave, milímetros, cartel, letrero, inglés. Tornillo, llave, milímetros, cartel, letrero, inglés. Tornillo, llave, milímetros, cartel, letrero, inglés. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Tornillo, llave, milímetros. Torn",
+   "truth": 17,
+   "stt_ms": 3136
+  },
+  {
+   "t_ms": 8000,
+   "text": "¡Necésitas guantes, gafas de protección, una bandilla!",
+   "truth": 20,
+   "stt_ms": 584
+  },
+  {
+   "t_ms": 8800,
+   "text": "Decesitas guantes, gafas de protección, una bandeja de goteo y un filo.",
+   "truth": 24,
+   "stt_ms": 539
+  },
+  {
+   "t_ms": 9600,
+   "text": "Tienes un gafas de protección, una bandeja de goteo y un filtro nuevo de la misma.",
+   "truth": 27,
+   "stt_ms": 539
+  },
+  {
+   "t_ms": 10400,
+   "text": "La piste de protección, una bandeja de goteo y un filtro nuevo de la misma referencia.",
+   "truth": 28,
+   "stt_ms": 527
+  },
+  {
+   "t_ms": 11200,
+   "text": "Un avandeja de goteo y un filtro nuevo de la misma referencia. Preparas.",
+   "truth": 29,
+   "stt_ms": 527
+  },
+  {
+   "t_ms": 12000,
+   "text": "La truja de goteo y un filtro nuevo de la misma referencia. Preparación 1.",
+   "truth": 31,
+   "stt_ms": 586
+  },
+  {
+   "t_ms": 12800,
+   "text": "el tronuego de la misma referencia. Preparación, uno, detén la...",
+   "truth": 33,
+   "stt_ms": 581
+  },
+  {
+   "t_ms": 13600,
+   "text": "La más referencia. Preparación. Uno, detén la máquina y esperad.",
+   "truth": 38,
+   "stt_ms": 534
+  },
+  {
+   "t_ms": 14400,
+   "text": "Preparación. Uno, detén la máquina y espera a que separe la bomba.",
+   "truth": 41,
+   "stt_ms": 545
+  },
+  {
+   "t_ms": 15200,
+   "text": "1. Deten la máquina y espera a que separe la bomba por completo.",
+   "truth": 44,
+   "stt_ms": 540
+  },
+  {
+   "t_ms": 16000,
+   "text": "Detén la máquina y espera a que separe la bomba por completo. Dos.",
+   "truth": 47,
+   "stt_ms": 577
+  },
+  {
+   "t_ms": 16800,
+   "text": "Máquina y espera a que separe la bomba por completo. 2. Pone el interruptor.",
+   "truth": 48,
+   "stt_ms": 549
+  },
+  {
+   "t_ms": 17600,
+   "text": "que separe la bomba por completo. 2. Pone el interruptor general en apagada.",
+   "truth": 51,
+   "stt_ms": 540
+  },
+  {
+   "t_ms": 18400,
+   "text": "por completo. 2. Pone el interruptor general en apagado y coloca tu can...",
+   "truth": 54,
+   "stt_ms": 643
+  },
+  {
+   "t_ms": 19200,
+   "text": "2. Pone el interruptor general en apagado y coloca tu candado de bloqueo.",
+   "truth": 57,
+   "stt_ms": 573
+  },
+  {
+   "t_ms": 20000,
+   "text": "En el interruptor general he apagado y coloca tu candado de bloqueo, 3.",
+   "truth": 59,
+   "stt_ms": 767
+  },
+  {
+   "t_ms": 20800,
+   "text": "General en apagado y coloca tu candado de bloqueo. 3. Abbre la bálvula de...",
+   "truth": 62,
+   "stt_ms": 1806
+  },
+  {
+   "t_ms": 21600,
+   "text": "y coloco tu candado de bloqueo. 3. Abbre la bálvula de purga y compro en...",
+   "truth": 66,
+   "stt_ms": 2188
+  },
+  {
+   "t_ms": 22400,
+   "text": "Aprendado de bloqueo. 3. Abbre la válvula de purga y comproe van el manómetro.",
+   "truth": 69,
+   "stt_ms": 3890
+  },
+  {
+   "t_ms": 23200,
+   "text": "3. Abre la bálvula de purga y compruiva en el manómetro que la presión abaja.",
+   "truth": 72,
+   "stt_ms": 4883
+  },
+  {
+   "t_ms": 24000,
+   "text": "Abre la bálbula de purga y comproeban el manómetro que la presión ha bajado a cero.",
+   "truth": 75,
+   "stt_ms": 2847
+  },
+  {
+   "t_ms": 24800,
+   "text": "le purga y comproban el manómetro que la presión ha bajado a cero, cuatro, con...",
+   "truth": 78,
+   "stt_ms": 2587
+  },
+  {
+   "t_ms": 25600,
+   "text": "Colocaba en el manómetro que la presión ha bajado a cero, cuatro, coloca la bandeja de...",
+   "truth": 80,
+   "stt_ms": 4300
+  },
+  {
+   "t_ms": 26400,
+   "text": "que la presión ha bajado a cero, cuatro, coloca la bandeja de goteo de bajo de...",
+   "truth": 83,
+   "stt_ms": 2971
+  },
+  {
+   "t_ms": 27200,
+   "text": "4. Coloca la bandeja de goteo debajo de la carcasa del...",
+   "truth": 86,
+   "stt_ms": 2300
+  },
+  {
+   "t_ms": 28000,
+   "text": "4. Coloca la bandeja de goteo debajo de la carcasa del filtro.",
+   "truth": 87,
+   "stt_ms": 1259
+  },
+  {
+   "t_ms": 28800,
+   "text": "Loca la bandeja de goteo de bajo de la carcasa del filtro. Desmontage.",
+   "truth": 88,
+   "stt_ms": 1151
+  },
+  {
+   "t_ms": 29600,
+   "text": "de goteo de bajo de la carcasa del filtro. Desmontaje, cico.",
+   "truth": 89,
+   "stt_ms": 937
+  },
+  {
+   "t_ms": 30400,
+   "text": "La carcasa del filtro. Desmontaje. Cico. Afloja la tap...",
+   "truth": 93,
+   "stt_ms": 834
+  },
+  {
+   "t_ms": 31200,
+   "text": "Filtre, desmontaje, cico, afloja la tapa de la carcasa.",
+   "truth": 95,
+   "stt_ms": 775
+  },
+  {
+   "t_ms": 32000,
+   "text": "En desmontaje, cico, afloja la tapa de la carcasa girando hacia la isla.",
+   "truth": 98,
+   "stt_ms": 822
+  },
+  {
+   "t_ms": 32800,
+   "text": "Cicó, afloja la tapa de la carcasa girando hacia la izquierda, des...",
+   "truth": 99,
+   "stt_ms": 854
+  },
+  {
+   "t_ms": 33600,
+   "text": "Afloja la tapa de la carcasa girando hacia la izquierda, despacio, para...",
+   "truth": 102,
+   "stt_ms": 759
+  },
+  {
+   "t_ms": 34400,
+   "text": "Lupa de la carcasa girando hacia la izquierda, despacio, para que salga el aire.",
+   "truth": 104,
+   "stt_ms": 685
+  },
+  {
+   "t_ms": 35200,
+   "text": "Llegando hacia la izquierda, despacio, para que salga el aire, séis.",
+   "truth": 106,
+   "stt_ms": 670
+  },
+  {
+   "t_ms": 36000,
+   "text": "Tienes que ver el caer.",
+   "truth": 109,
+   "stt_ms": 586
+  },
+  {
+   "t_ms": 36800,
+   "text": "¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace! ¡Pas lo que se hace",
+   "truth": 112,
+   "stt_ms": 2132
+  },
+  {
+   "t_ms": 37600,
+   "text": "¿A que salga el aire? Seis, saca el cartucho usado y déjalo expurrir den...",
+   "truth": 113,
+   "stt_ms": 698
+  },
+  {
+   "t_ms": 38400,
+   "text": "Seis, saca el cartucho usado y deja lo escurrir dentro de la bandeja.",
+   "truth": 116,
+   "stt_ms": 706
+  },
+  {
+   "t_ms": 39200,
+   "text": "Saca el cartucho usado y déjalo expurrir dentro de la bandeja. 7.",
+   "truth": 118,
+   "stt_ms": 641
+  },
+  {
+   "t_ms": 40000,
+   "text": "La tutsa usado y deja lo escurrir dentro de la bandeja. 7. Revísela.",
+   "truth": 121,
+   "stt_ms": 670
+  },
+  {
+   "t_ms": 40800,
+   "text": "¡Ejalo es por rir dentro de la bandeja! 7. Revisa la junta tórica del...",
+   "truth": 124,
+   "stt_ms": 639
+  },
+  {
+   "t_ms": 41600,
+   "text": "Entro de la bandeja. 7. Revisa la junta tórica de la tapa.",
+   "truth": 126,
+   "stt_ms": 577
+  },
+  {
+   "t_ms": 42400,
+   "text": "7. Revisa la junta tórica de la tapa. Si está agrietada o...",
+   "truth": 129,
+   "stt_ms": 580
+  },
+  {
+   "t_ms": 43200,
+   "text": "Revisa la junta tórica de la tapa, si está agrietada o deformada.",
+   "truth": 130,
+   "stt_ms": 844
+  },
+  {
+   "t_ms": 44000,
+   "text": "Tornillo, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato, un trato",
+   "truth": 131,
+   "stt_ms": 4571
+  },
+  {
+   "t_ms": 44800,
+   "text": "La tapa, si está grietada o deformada, cambiarla también. Monta...",
+   "truth": 146,
+   "stt_ms": 1721
+  },
+  {
+   "t_ms": 45600,
+   "text": "Esta grietada o deformada, cambia la también. Montaje. Nue...",
+   "truth": 148,
+   "stt_ms": 1373
+  },
+  {
+   "t_ms": 46400,
+   "text": "de formada, cambiarla también, montaje, nueve, lubric.",
+   "truth": 150,
+   "stt_ms": 1199
+  },
+  {
+   "t_ms": 47200,
+   "text": "Cambiala también. Montaje. 9. Lubrica la junta nueva.",
+   "truth": 153,
+   "stt_ms": 1146
+  },
+  {
+   "t_ms": 48000,
+   "text": "Montaje, 9, lubrica la junta nueva con unas gotas de...",
+   "truth": 156,
+   "stt_ms": 1058
+  },
+  {
+   "t_ms": 48800,
+   "text": "9. Lubrica la junta nueva con unas gotas de aceite limpio del...",
+   "truth": 158,
+   "stt_ms": 1252
+  },
+  {
+   "t_ms": 49600,
+   "text": "Lubrica la junta nueva con unas gotas de aceite limpio del mismo circuito.",
+   "truth": 160,
+   "stt_ms": 1191
+  },
+  {
+   "t_ms": 50400,
+   "text": "La punta nueva con unas gotas de aceite limpio del mismo circuito. 10.",
+   "truth": 162,
+   "stt_ms": 1068
+  },
+  {
+   "t_ms": 51200,
+   "text": "Con unas gotas de aceite limpio del mismo circuito. 10. Introduce.",
+   "truth": 164,
+   "stt_ms": 815
+  },
+  {
+   "t_ms": 52000,
+   "text": "y telimpio del mismo circuito. 10. Introduce el cartucho nueva.",
+   "truth": 167,
+   "stt_ms": 771
+  },
+  {
+   "t_ms": 52800,
+   "text": "y el mismo circuito. 10. Introduce el cartucho nuevo hasta que asienten el...",
+   "truth": 170,
+   "stt_ms": 798
+  },
+  {
+   "t_ms": 53600,
+   "text": "10. Introduce el cartucho nuevo hasta que asiente en el fondo.",
+   "truth": 172,
+   "stt_ms": 648
+  },
+  {
+   "t_ms": 54400,
+   "text": "Introduce el cartucho nuevo hasta que asiente en el fondo. 11, en...",
+   "truth": 175,
+   "stt_ms": 610
+  },
+  {
+   "t_ms": 55200,
+   "text": "el cartucho nuevo hasta que asiente en el fondo. 11, en los que la tapa la mano...",
+   "truth": 179,
+   "stt_ms": 610
+  },
+  {
+   "t_ms": 56000,
+   "text": "hasta que asiente en el fondo. 11, entrosca la tapa a mano y aprieta la con...",
+   "truth": 182,
+   "stt_ms": 621
+  },
+  {
+   "t_ms": 56800,
+   "text": "El fondo. 11, enrosca la tapa a mano y aprieta la con la llave dinamomé...",
+   "truth": 183,
+   "stt_ms": 579
+  },
+  {
+   "t_ms": 57600,
+   "text": "C11, en los cálata para mano y aprieta la con la llave dinamométrica a 25.",
+   "truth": 185,
+   "stt_ms": 563
+  },
+  {
+   "t_ms": 58400,
+   "text": "Trosca la tapa a mano y aprieta la con la llave dinamométrica, 25 Newton-metro.",
+   "truth": 187,
+   "stt_ms": 577
+  },
+  {
+   "t_ms": 59200,
+   "text": "No y aprieta la con la llave dinamométrica a 25 Newton-metro, doce.",
+   "truth": 189,
+   "stt_ms": 566
+  },
+  {
+   "t_ms": 60000,
+   "text": "La llave Dinamométrica, 25 Newton-Metro. 12, cierre la bala...",
+   "truth": 191,
+   "stt_ms": 575
+  },
+  {
+   "t_ms": 60800,
+   "text": "Metrica 25 Newton-Metro. 12, cierra la válvula de purga.",
+   "truth": 194,
+   "stt_ms": 535
+  },
+  {
+   "t_ms": 61600,
+   "text": "Y con Newton metro. 12. Cierra la válvula de purga. Puesta en mar.",
+   "truth": 196,
+   "stt_ms": 600
+  },
+  {
+   "t_ms": 62400,
+   "text": "12. Cierra la válvula de purga. Puesta en marcha. 3.",
+   "truth": 197,
+   "stt_ms": 574
+  },
+  {
+   "t_ms": 63200,
+   "text": "Cierra la válvula de purga, puesta en marcha, trece, retira.",
+   "truth": 200,
+   "stt_ms": 677
+  },
+  {
+   "t_ms": 64000,
+   "text": "Albula de purga. Puesta en marcha. 13. Retira tu candado.",
+   "truth": 202,
+   "stt_ms": 519
+  },
+  {
+   "t_ms": 64800,
+   "text": "Puesta en marcha, 13, retire a tu candado, conecta el interro...",
+   "truth": 204,
+   "stt_ms": 613
+  },
+  {
+   "t_ms": 65600,
+   "text": "Tres, retira tu candado, conecta el interruptor general y al...",
+   "truth": 207,
+   "stt_ms": 486
+  },
+  {
+   "t_ms": 66400,
+   "text": "Retira tu candado, conecta el interruptor general y arraca la bomba en bas.",
+   "truth": 210,
+   "stt_ms": 495
+  },
+  {
+   "t_ms": 67200,
+   "text": "Para tu candado, conecta el interruptor general y arraca la bomba en vacío durante dos",
+   "truth": 213,
+   "stt_ms": 931
+  },
+  {
+   "t_ms": 68000,
+   "text": "Conecta el interruptor general y arraca la bomba en vacío durante dos minutos.",
+   "truth": 214,
+   "stt_ms": 490
+  },
+  {
+   "t_ms": 68800,
+   "text": "El doctor general y arraca la bomba en vacío durante dos minutos. 14, con...",
+   "truth": 216,
+   "stt_ms": 478
+  },
+  {
+   "t_ms": 69600,
+   "text": "la",
+   "truth": 220,
+   "stt_ms": 378
+  },
+  {
+   "t_ms": 70400,
+   "text": "Catorce, comproiba que no hay fugas alrededor de...",
+   "truth": 223,
+   "stt_ms": 445
+  },
+  {
+   "t_ms": 71200,
+   "text": "14. Comprueba que no hay fugas alrededor de la tapa y que el ind...",
+   "truth": 227,
+   "stt_ms": 459
+  },
+  {
+   "t_ms": 72000,
+   "text": "La torce comprueba que no hay fugas alrededor de la tapa y que el indicador de Colmat...",
+   "truth": 229,
+   "stt_ms": 475
+  },
+  {
+   "t_ms": 72800,
+   "text": "En prueba que no hay fugas alrededor de la tapa y que el indicador de colmatación está en verde.",
+   "truth": 232,
+   "stt_ms": 470
+  },
+  {
+   "t_ms": 73600,
+   "text": "Pugas alrededor de la tapa y que el indicador de colmatación está en verde. 15.",
+   "truth": 234,
+   "stt_ms": 466
+  },
+  {
+   "t_ms": 74400,
+   "text": "La tapa y que el indicador de colmatación está en verde. 15, anota la f...",
+   "truth": 238,
+   "stt_ms": 463
+  },
+  {
+   "t_ms": 75200,
+   "text": "el cator de colmatación está en verde. 15. Anota la fecha y las horas de...",
+   "truth": 241,
+   "stt_ms": 472
+  },
+  {
+   "t_ms": 76000,
+   "text": "La situación está en verde. 15. Anote la fecha y las horas de funcionamiento.",
+   "truth": 243,
+   "stt_ms": 467
+  },
+  {
+   "t_ms": 76800,
+   "text": "15. Anota la fecha y las horas de funcionamiento en la hoja de mantenimiento.",
+   "truth": 246,
+   "stt_ms": 478
+  },
+  {
+   "t_ms": 77600,
+   "text": "A notar la fecha y las horas de funcionamiento en la hoja de mantenimiento.",
+   "truth": 247,
+   "stt_ms": 531
+  },
+  {
+   "t_ms": 78400,
+   "text": "Fensa y las horas de funcionamiento en la hoja de mantenimiento. Finde el procedimiento.",
+   "truth": 249,
+   "stt_ms": 573
+  },
+  {
+   "t_ms": 79200,
+   "text": "de funcionamiento en la hoja de mantenimiento. fin del procedimiento, ye...",
+   "truth": 251,
+   "stt_ms": 490
+  },
+  {
+   "t_ms": 80000,
+   "text": "La hoja de mantenimiento, fin del procedimiento, lleva el cartucho.",
+   "truth": 253,
+   "stt_ms": 493
+  },
+  {
+   "t_ms": 80800,
+   "text": "el movimiento. Fínde el procedimiento, lleva el cartucho usado al contenedor de la",
+   "truth": 256,
+   "stt_ms": 509
+  },
+  {
+   "t_ms": 81600,
+   "text": "Finde el procedimiento, lleva el cartucho usado al contenedor de residuos con a...",
+   "truth": 259,
+   "stt_ms": 512
+  },
+  {
+   "t_ms": 82400,
+   "text": "Lleva el cartucho usado al contenedor de reciboos con aceite.",
+   "truth": 260,
+   "stt_ms": 495
+  },
+  {
+   "t_ms": 83200,
+   "text": "Lleva el cartuch se ha usado al contenedor de recibo oscon aceite.",
+   "truth": 260,
+   "stt_ms": 492
+  }
+ ]
+}

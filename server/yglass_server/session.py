@@ -1,4 +1,11 @@
-"""Estado y pipeline de una conexión (una gafa): audio → STT → VLM (+ última imagen) → HUD."""
+"""Estado y pipeline de una conexión (una gafa): audio → STT → VLM (+ última imagen) → HUD.
+
+Además del ciclo pregunta → respuesta, `listen_start` admite dos opciones (ver docs/protocolo.md):
+- `partial: true`: mientras llega el audio se transcribe cada ~0,8 s solo la ventana reciente
+  (los últimos `window_ms`) y se envía `transcript_partial`. El audio puede durar lo que haga
+  falta (teleprompter): la ventana es circular y no crece.
+- `mode: "dictation"`: `listen_end` devuelve solo el `transcript` final, sin preguntar al VLM.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +29,14 @@ KIND_JPEG = 0x01
 KIND_PCM16 = 0x02
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 MAX_AUDIO_SECONDS = 30
+
+# Transcripción parcial (listen_start con partial=true).
+PARTIAL_INTERVAL_MS = 800  # cada cuánto se transcribe la ventana reciente
+PARTIAL_INTERVAL_RANGE = (200, 5_000)
+PARTIAL_WINDOW_MS = 4_000  # cuánto audio reciente entra en cada parcial
+PARTIAL_WINDOW_RANGE = (1_000, 15_000)
+PARTIAL_MIN_AUDIO_MS = 500  # con menos audio en la ventana no merece la pena transcribir
+MODES = ("ask", "dictation")
 
 SendJson = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -47,6 +62,14 @@ class Session:
         self.sample_rate = TARGET_RATE
         self.audio = bytearray()
         self.task: asyncio.Task | None = None
+        # Modo de la escucha en curso y transcripción parcial (ventana circular de audio reciente).
+        self.mode = "ask"
+        self.partial = False
+        self.partial_interval_ms = PARTIAL_INTERVAL_MS
+        self.partial_window_ms = PARTIAL_WINDOW_MS
+        self.recent = bytearray()
+        self.audio_total = 0  # bytes recibidos desde listen_start (también los que pasan de 30 s)
+        self.partial_task: asyncio.Task | None = None
         # Memoria corta: últimas N preguntas y respuestas de esta conexión (solo texto).
         self.memory: deque[tuple[str, str]] = deque(maxlen=max(0, settings.memory_turns))
         self.memory_epoch = 0  # cambia con cada `reset`: una respuesta en vuelo no la repuebla
@@ -86,6 +109,12 @@ class Session:
             room = limit - len(self.audio)
             if room > 0:
                 self.audio += payload[:room]
+            self.audio_total += len(payload)
+            if self.partial:
+                self.recent += payload
+                excess = len(self.recent) - self._ms_to_bytes(self.partial_window_ms)
+                if excess > 0:
+                    del self.recent[:excess + (excess % 2)]  # sin partir una muestra de 16 bit
         else:
             await self.error("bad_message", f"Tipo binario desconocido: 0x{kind:02x}")
 
@@ -99,15 +128,32 @@ class Session:
         elif kind == "listen_start":
             self.cancel()
             self.audio.clear()
+            self.recent.clear()
+            self.audio_total = 0
             self.sample_rate = _clamp(msg.get("sample_rate"), 8_000, 48_000, TARGET_RATE)
+            mode = msg.get("mode") or "ask"
+            if mode not in MODES:
+                await self.error("bad_message", f"Modo desconocido: {mode!r} (usa {' | '.join(MODES)}).")
+                return
+            self.mode = mode
+            self.partial = msg.get("partial") is True
+            self.partial_interval_ms = _clamp(msg.get("partial_interval_ms"), *PARTIAL_INTERVAL_RANGE,
+                                              PARTIAL_INTERVAL_MS)
+            self.partial_window_ms = _clamp(msg.get("window_ms"), *PARTIAL_WINDOW_RANGE, PARTIAL_WINDOW_MS)
             self.listening = True
+            if self.partial:
+                self.partial_task = asyncio.create_task(self._partial_loop())
         elif kind == "listen_end":
             if not self.listening:
                 await self.error("bad_message", "listen_end sin listen_start.")
                 return
             self.listening = False
+            self._stop_partial()
             audio, self.audio = bytes(self.audio), bytearray()
-            self._start(self._run(audio=audio))
+            if self.mode == "dictation":
+                self._start(self._dictate(audio))
+            else:
+                self._start(self._run(audio=audio))
         elif kind == "ask":
             text = str(msg.get("text") or "").strip()
             if not text:
@@ -119,6 +165,7 @@ class Session:
             self.cancel()
             self.listening = False
             self.audio.clear()
+            self.recent.clear()
         elif kind == "reset":
             self.memory.clear()
             self.memory_epoch += 1
@@ -136,6 +183,77 @@ class Session:
         if self.task and not self.task.done():
             self.task.cancel()
         self.task = None
+        self._stop_partial()
+
+    def _stop_partial(self) -> None:
+        if self.partial_task and not self.partial_task.done():
+            self.partial_task.cancel()
+        self.partial_task = None
+        self.partial = False
+        self.recent.clear()
+
+    def _ms_to_bytes(self, ms: int) -> int:
+        return ms * self.sample_rate // 1000 * 2
+
+    def _bytes_to_ms(self, n: int) -> int:
+        return n * 1000 // (self.sample_rate * 2)
+
+    # ---- transcripción parcial y dictado ---------------------------------------------------
+
+    async def _partial_loop(self) -> None:
+        """Cada `partial_interval_ms`, transcribe la ventana reciente y envía `transcript_partial`.
+
+        Nunca solapa dos transcripciones: si una tarda más que el intervalo, la siguiente empieza
+        en cuanto acaba. Solo se envía si hay audio nuevo y el texto cambió."""
+        loop = asyncio.get_running_loop()
+        interval = self.partial_interval_ms / 1000
+        seq = 0
+        last_text: str | None = None
+        last_total = 0
+        next_at = loop.time() + interval
+        try:
+            while True:
+                await asyncio.sleep(max(0.0, next_at - loop.time()))
+                next_at = loop.time() + interval
+                total = self.audio_total
+                window = bytes(self.recent)
+                if total == last_total or self._bytes_to_ms(len(window)) < PARTIAL_MIN_AUDIO_MS:
+                    continue
+                last_total = total
+                t0 = time.perf_counter()
+                text = await self.stt.transcribe(window, self.sample_rate)
+                stt_ms = round((time.perf_counter() - t0) * 1000)
+                if not text or text == last_text:
+                    continue
+                last_text = text
+                seq += 1
+                await self.send({
+                    "type": "transcript_partial",
+                    "text": text,
+                    "seq": seq,
+                    "audio_ms": self._bytes_to_ms(total),
+                    "window_ms": self._bytes_to_ms(len(window)),
+                    "stt_ms": stt_ms,
+                })
+                log.debug("[%s] parcial %d (%d ms de STT): %r", self.id, seq, stt_ms, text)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # un parcial fallido no debe tumbar la escucha
+            log.exception("[%s] fallo en la transcripción parcial", self.id)
+
+    async def _dictate(self, audio: bytes) -> None:
+        """Modo dictado: solo STT. El `transcript` (aunque esté vacío) es la respuesta final."""
+        try:
+            t0 = time.perf_counter()
+            text = await self.stt.transcribe(audio, self.sample_rate)
+            stt_ms = round((time.perf_counter() - t0) * 1000)
+            await self.send({"type": "transcript", "text": text, "final": True, "stt_ms": stt_ms})
+            log.info("[%s] dictado (%d ms): %r", self.id, stt_ms, text)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.exception("[%s] fallo en el dictado", self.id)
+            await self.error("backend_error", str(exc) or exc.__class__.__name__)
 
     def _fresh_frame(self) -> bytes | None:
         if self.frame and time.monotonic() - self.frame.received_at <= self.settings.frame_max_age_s:

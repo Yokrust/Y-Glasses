@@ -224,7 +224,7 @@ class AssistantController(
                     else -> event.message
                 },
             )
-            is ServerEvent.Ready, ServerEvent.Pong -> Unit
+            is ServerEvent.Ready, is ServerEvent.TranscriptPartial, ServerEvent.Pong -> Unit
         }
     }
 
