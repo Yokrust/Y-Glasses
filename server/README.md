@@ -29,10 +29,13 @@ ollama pull gemma3:4b                         # modelo con visión (~3.3 GB)
 YGLASS_STT=faster-whisper YGLASS_VLM=ollama uv run yglass-server
 ```
 
-Con Gemini en lugar de Ollama:
+Con Gemini en lugar de Ollama, copia `.env.example` como `.env` (está en `.gitignore`), pon tu
+clave en `GEMINI_API_KEY` y arranca normalmente. El servidor lee `.env` de la carpeta actual al
+arrancar; las variables ya exportadas en la terminal tienen prioridad.
 
 ```bash
-YGLASS_STT=faster-whisper YGLASS_VLM=gemini YGLASS_GEMINI_API_KEY=... uv run yglass-server
+cp .env.example .env   # y edita GEMINI_API_KEY
+uv run yglass-server
 ```
 
 ### Para que las gafas (u otro dispositivo) se conecten
@@ -55,7 +58,8 @@ Las gafas se conectan a `ws://<IP-del-servidor>:8000/ws?token=<TOKEN>`.
 | `YGLASS_VLM` | `mock` | `mock`, `ollama`, `gemini` |
 | `YGLASS_OLLAMA_URL` | `http://localhost:11434` | |
 | `YGLASS_OLLAMA_MODEL` | `gemma3:4b` | cualquier modelo de Ollama (si no tiene visión, se ignoran las imágenes) |
-| `YGLASS_GEMINI_MODEL` | `gemini-flash-latest` | |
+| `YGLASS_GEMINI_MODEL` | `gemini-3.1-flash-lite` | el más rápido y estable en las pruebas (~0,9 s con imagen) |
+| `YGLASS_GEMINI_THINKING` | `minimal` | `minimal`, `low`, `medium`, `high`, `none` (más razonamiento = más latencia) |
 | `YGLASS_GEMINI_API_KEY` | — | también vale `GEMINI_API_KEY` |
 | `YGLASS_HUD_MAX_LINES` | `3` | |
 | `YGLASS_HUD_CHARS_PER_LINE` | `34` | |

@@ -152,3 +152,31 @@ async def _ollama_streaming_parser():
     chunks = [c async for c in vlm.stream("¿qué es?", FAKE_JPEG, "sys")]
     assert "".join(chunks) == "Es un tornillo."
     assert seen_payload["messages"][1]["images"]  # la imagen se envió en base64
+
+
+def test_gemini_streaming_parser():
+    asyncio.run(_gemini_streaming_parser())
+
+
+async def _gemini_streaming_parser():
+    from yglass_server.vlm import GeminiVLM
+
+    events = [
+        {"candidates": [{"content": {"parts": [{"text": "pensando…", "thought": True}]}}]},
+        {"candidates": [{"content": {"parts": [{"text": "Es una "}]}}]},
+        {"candidates": [{"content": {"parts": [{"text": "cebra."}]}}]},
+    ]
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        seen["key"] = request.headers.get("x-goog-api-key")
+        return httpx.Response(200, text="".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    vlm = GeminiVLM("gemini-test", "clave", thinking="minimal", client=client)
+    chunks = [c async for c in vlm.stream("¿qué es?", FAKE_JPEG, "sys")]
+    assert "".join(chunks) == "Es una cebra."  # los 'thought' no llegan al HUD
+    assert seen["key"] == "clave"
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert seen["body"]["contents"][0]["parts"][0]["inline_data"]["mime_type"] == "image/jpeg"

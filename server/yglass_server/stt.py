@@ -54,6 +54,9 @@ class FasterWhisperSTT:
         self.language = language
         log.info("Cargando Whisper '%s'…", model_size)
         self.model = WhisperModel(model_size, device="auto", compute_type="int8")
+        # Precalentar: la primera transcripción paga la inicialización (~1,5 s extra).
+        segments, _ = self.model.transcribe(np.zeros(TARGET_RATE, dtype=np.float32), vad_filter=False)
+        list(segments)
 
     async def transcribe(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str:
         audio = pcm16_to_float(pcm16, sample_rate)
@@ -65,6 +68,7 @@ class FasterWhisperSTT:
                 audio,
                 language=self.language,
                 beam_size=1,
+                temperature=0.0,  # sin reintentos con más temperatura: ~1 s menos y no mejoran el texto
                 vad_filter=True,
                 condition_on_previous_text=False,
             )

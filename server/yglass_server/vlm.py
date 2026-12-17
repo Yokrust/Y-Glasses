@@ -15,16 +15,16 @@ log = logging.getLogger(__name__)
 SYSTEM_PROMPT = (
     "Eres el asistente de unas gafas inteligentes con una pantalla diminuta. "
     "La imagen adjunta, si la hay, es lo que el usuario está viendo ahora mismo. "
-    "Responde en el idioma de la pregunta. "
-    "Máximo {max_lines} frases cortas, unas {words} palabras en total. "
-    "Sin markdown, sin listas, sin saludos ni preámbulos: ve directo al dato útil. "
-    "Si no puedes saberlo, dilo en pocas palabras."
+    "Responde en el idioma de la pregunta con UNA sola frase corta de máximo {words} palabras. "
+    "Sin markdown, sin listas, sin saludos ni preámbulos, sin describir la imagen si no te lo piden: "
+    "ve directo al dato útil. Si no puedes saberlo, dilo en pocas palabras."
 )
+MAX_ANSWER_TOKENS = 60  # tope duro: el HUD solo muestra ~3 líneas
 
 
 def system_prompt(max_lines: int, chars_per_line: int) -> str:
-    words = max(8, (max_lines * chars_per_line) // 6)
-    return SYSTEM_PROMPT.format(max_lines=max_lines, words=words)
+    words = max(6, (max_lines * chars_per_line) // 7)
+    return SYSTEM_PROMPT.format(words=words)
 
 
 class VLMError(RuntimeError):
@@ -83,7 +83,7 @@ class OllamaVLM:
             "messages": [{"role": "system", "content": system}, user],
             "stream": True,
             "keep_alive": "30m",
-            "options": {"temperature": 0.2, "num_predict": 160},
+            "options": {"temperature": 0.2, "num_predict": MAX_ANSWER_TOKENS},
         }
         async with self.client.stream("POST", f"{self.url}/api/chat", json=payload) as r:
             if r.status_code != 200:
@@ -115,11 +115,14 @@ class GeminiVLM:
     BASE = "https://generativelanguage.googleapis.com/v1beta/models"
     vision = True
 
-    def __init__(self, model: str, api_key: str, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, model: str, api_key: str, thinking: str | None = "minimal",
+                 client: httpx.AsyncClient | None = None) -> None:
         self.model = model
-        self.name = f"gemini:{model}"
+        self.name = f"gemini:{model}" + (f" (thinking={thinking})" if thinking else "")
         self.api_key = api_key
-        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0))
+        self.thinking = thinking
+        # Timeout corto: en el HUD, una respuesta que tarda >15 s ya no sirve.
+        self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0))
 
     async def stream(self, prompt: str, image_jpeg: bytes | None, system: str) -> AsyncIterator[str]:
         parts: list[dict] = []
@@ -133,6 +136,9 @@ class GeminiVLM:
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"temperature": 0.2},
         }
+        if self.thinking:
+            # El razonamiento previo añade segundos de latencia; para el HUD lo dejamos al mínimo.
+            payload["generationConfig"]["thinkingConfig"] = {"thinkingLevel": self.thinking}
         url = f"{self.BASE}/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self.api_key}
         async with self.client.stream("POST", url, json=payload, headers=headers) as r:
@@ -150,7 +156,8 @@ class GeminiVLM:
 
 
 async def build_vlm(backend: str, *, ollama_url: str, ollama_model: str,
-                    gemini_model: str, gemini_api_key: str | None) -> VLM:
+                    gemini_model: str, gemini_api_key: str | None,
+                    gemini_thinking: str | None = "minimal") -> VLM:
     if backend == "mock":
         return MockVLM()
     if backend == "ollama":
@@ -161,5 +168,5 @@ async def build_vlm(backend: str, *, ollama_url: str, ollama_model: str,
     if backend == "gemini":
         if not gemini_api_key:
             raise VLMError("Falta YGLASS_GEMINI_API_KEY (o GEMINI_API_KEY) para usar Gemini.")
-        return GeminiVLM(gemini_model, gemini_api_key)
+        return GeminiVLM(gemini_model, gemini_api_key, gemini_thinking)
     raise ValueError(f"VLM desconocido: {backend!r} (usa mock | ollama | gemini)")

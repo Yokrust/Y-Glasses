@@ -19,7 +19,8 @@ class Settings:
     vlm_backend: str = "mock"  # mock | ollama | gemini
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "gemma3:4b"
-    gemini_model: str = "gemini-flash-latest"
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_thinking: str | None = "minimal"  # minimal | low | medium | high | none (no enviar)
     gemini_api_key: str | None = None
     hud_max_lines: int = 3
     hud_chars_per_line: int = 34
@@ -30,6 +31,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         d = cls()
         lang = _get("STT_LANGUAGE", d.stt_language)
+        thinking = _get("GEMINI_THINKING", d.gemini_thinking)
         return cls(
             stt_backend=_get("STT", d.stt_backend),
             whisper_model=_get("WHISPER_MODEL", d.whisper_model),
@@ -38,6 +40,7 @@ class Settings:
             ollama_url=_get("OLLAMA_URL", d.ollama_url),
             ollama_model=_get("OLLAMA_MODEL", d.ollama_model),
             gemini_model=_get("GEMINI_MODEL", d.gemini_model),
+            gemini_thinking=None if thinking == "none" else thinking,
             gemini_api_key=_get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY"),
             hud_max_lines=int(_get("HUD_MAX_LINES", str(d.hud_max_lines))),
             hud_chars_per_line=int(_get("HUD_CHARS_PER_LINE", str(d.hud_chars_per_line))),

@@ -33,6 +33,7 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
             ollama_model=settings.ollama_model,
             gemini_model=settings.gemini_model,
             gemini_api_key=settings.gemini_api_key,
+            gemini_thinking=settings.gemini_thinking,
         )
         log.info("Listo · STT=%s · VLM=%s (visión=%s)", app.state.stt.name, app.state.vlm.name, app.state.vlm.vision)
         yield
@@ -87,12 +88,29 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
     return app
 
 
+def load_dotenv(path: Path) -> None:
+    """Carga KEY=VALOR de un .env sin pisar variables ya definidas en el entorno."""
+    import os
+
+    if not path.is_file():
+        return
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip().strip('"').strip("'")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
 def main() -> None:
     """Punto de entrada: `uv run yglass-server` (lee HOST/PORT de YGLASS_HOST / YGLASS_PORT)."""
     import os
 
     import uvicorn
 
+    load_dotenv(Path.cwd() / ".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     uvicorn.run(
         create_app(),
