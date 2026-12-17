@@ -32,5 +32,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!--
+          Alias para que funcione la orden corta con el applicationId (dev.yglasses), aunque la clase
+          viva en el namespace dev.yglasses.app:
+            adb shell am start -n dev.yglasses/.MainActivity -\-es server_url ws://...
+          (sin la barra invertida: XML no admite dos guiones seguidos en un comentario)
+        -->
+        <activity-alias
+            android:name="dev.yglasses.MainActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
     </application>
 </manifest>
