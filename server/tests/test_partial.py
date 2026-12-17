@@ -201,3 +201,37 @@ def test_unknown_mode_is_rejected():
         assert msg["type"] == "error" and msg["code"] == "bad_message"
         ws.send_text(json.dumps({"type": "listen_end"}))
         assert ws.receive_json()["code"] == "bad_message"  # no quedó escuchando
+
+
+class PartialAwareSTT(LengthSTT):
+    """Backend con `transcribe_partial` (como Whisper): se usa para los parciales, no para el final."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.partial_calls = 0
+
+    async def transcribe_partial(self, pcm16: bytes, sample_rate: int = 16_000) -> str:
+        self.partial_calls += 1
+        return f"parcial {self.partial_calls}"
+
+
+def test_backend_partial_method_is_used_for_partials_only():
+    stt = PartialAwareSTT()
+    with client(stt) as c, c.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "listen_start", "partial": True, "partial_interval_ms": 200,
+                                 "mode": "dictation"}))
+        send_audio(ws, 10, pace_s=0.05)
+        time.sleep(0.4)
+        ws.send_text(json.dumps({"type": "listen_end"}))
+        while (msg := ws.receive_json())["type"] == "transcript_partial":
+            assert msg["text"].startswith("parcial ")
+        assert msg["type"] == "transcript" and msg["text"].startswith("llamada ")
+    assert stt.partial_calls >= 1 and len(stt.calls) == 1  # el final, por `transcribe`
+
+
+def test_partial_token_limit_grows_with_the_window():
+    from yglass_server.stt import partial_token_limit
+
+    assert partial_token_limit(4.0) == 58
+    assert partial_token_limit(1.0) < partial_token_limit(4.0) < partial_token_limit(15.0) <= 448 - 224

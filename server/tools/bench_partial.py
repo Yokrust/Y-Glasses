@@ -40,7 +40,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from yglass_server.stt import DEFAULT_WHISPER_PROMPT  # noqa: E402
+from yglass_server.stt import DEFAULT_WHISPER_PROMPT, partial_token_limit, whisper_options  # noqa: E402
 from yglass_server.teleprompter import DEFAULT_SCRIPTS_DIR, find_scripts, load_script  # noqa: E402
 
 SAMPLE_RATE = 16_000
@@ -137,10 +137,10 @@ def load_model(name: str):
 
 
 def transcribe(model, audio: np.ndarray) -> tuple[str, float]:
-    """Mismos parámetros que FasterWhisperSTT en el servidor."""
+    """Mismos parámetros que FasterWhisperSTT.transcribe_partial en el servidor."""
     t0 = time.perf_counter()
-    segments, _ = model.transcribe(audio, language="es", beam_size=1, temperature=0.0, vad_filter=True,
-                                   condition_on_previous_text=False, initial_prompt=DEFAULT_WHISPER_PROMPT)
+    segments, _ = model.transcribe(audio, **whisper_options("es", DEFAULT_WHISPER_PROMPT),
+                                   max_new_tokens=partial_token_limit(audio.size / SAMPLE_RATE))
     text = " ".join(s.text.strip() for s in segments).strip()
     return text, (time.perf_counter() - t0) * 1000
 

@@ -24,6 +24,22 @@ class STT(Protocol):
     async def transcribe(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str: ...
 
 
+def partial_token_limit(seconds: float) -> int:
+    """Tokens máximos para transcribir `seconds` de voz en un parcial.
+
+    Se habla a ~3 palabras/s (~5 tokens/s en español); con margen, 12 tokens/s + 10. Sin tope,
+    Whisper a veces entra en bucle ("¿Tú? ¿Tú? ¿Tú?…") y un parcial de 4 s tardaba 5 s en
+    vez de 0,5 s, bloqueando los siguientes."""
+    return int(seconds * 12) + 10
+
+
+async def transcribe_partial(stt: STT, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str:
+    """Transcripción de una ventana corta para `transcript_partial`. Usa `stt.transcribe_partial`
+    si el backend lo tiene (Whisper: tokens acotados); si no, `transcribe`."""
+    fn = getattr(stt, "transcribe_partial", None)
+    return await (fn or stt.transcribe)(pcm16, sample_rate)
+
+
 def pcm16_to_float(pcm16: bytes, sample_rate: int = TARGET_RATE) -> np.ndarray:
     """PCM 16 bit LE mono → float32 [-1, 1] a 16 kHz (re-muestrea si hace falta)."""
     if len(pcm16) % 2:
@@ -71,23 +87,37 @@ class FasterWhisperSTT:
         list(segments)
 
     async def transcribe(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str:
+        return await self._transcribe(pcm16, sample_rate, partial=False)
+
+    async def transcribe_partial(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str:
+        """Como `transcribe`, con los tokens acotados a la duración (ver `partial_token_limit`)."""
+        return await self._transcribe(pcm16, sample_rate, partial=True)
+
+    async def _transcribe(self, pcm16: bytes, sample_rate: int, partial: bool) -> str:
         audio = pcm16_to_float(pcm16, sample_rate)
         if audio.size < TARGET_RATE // 4:  # < 250 ms: nada útil
             return ""
+        options = whisper_options(self.language, self.initial_prompt)
+        if partial:
+            options["max_new_tokens"] = partial_token_limit(audio.size / TARGET_RATE)
 
         def run() -> str:
-            segments, _info = self.model.transcribe(
-                audio,
-                language=self.language,
-                beam_size=1,
-                temperature=0.0,  # sin reintentos con más temperatura: ~1 s menos y no mejoran el texto
-                vad_filter=True,
-                condition_on_previous_text=False,
-                initial_prompt=self.initial_prompt,
-            )
+            segments, _info = self.model.transcribe(audio, **options)
             return " ".join(s.text.strip() for s in segments).strip()
 
         return await asyncio.to_thread(run)
+
+
+def whisper_options(language: str | None, initial_prompt: str | None) -> dict:
+    """Parámetros de faster-whisper del servidor (también los usan los bancos de pruebas)."""
+    return dict(
+        language=language,
+        beam_size=1,
+        temperature=0.0,  # sin reintentos con más temperatura: ~1 s menos y no mejoran el texto
+        vad_filter=True,
+        condition_on_previous_text=False,
+        initial_prompt=initial_prompt,
+    )
 
 
 def build_stt(backend: str, model_size: str, language: str | None,

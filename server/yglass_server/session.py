@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable
 
 from .config import Settings
 from .hud import clean, format_for_hud
-from .stt import STT, TARGET_RATE
+from .stt import STT, TARGET_RATE, transcribe_partial
 from .vlm import VLM, system_prompt
 
 log = logging.getLogger(__name__)
@@ -221,7 +221,7 @@ class Session:
                     continue
                 last_total = total
                 t0 = time.perf_counter()
-                text = await self.stt.transcribe(window, self.sample_rate)
+                text = await transcribe_partial(self.stt, window, self.sample_rate)
                 stt_ms = round((time.perf_counter() - t0) * 1000)
                 if not text or text == last_text:
                     continue

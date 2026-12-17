@@ -51,7 +51,7 @@
   #hud.tp-on #tp { display: flex; }
   #tp .head { display: flex; justify-content: space-between; color: #8a8a8a; font-size: 19px; }
   #tp .rows { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
-  #tp .row { font-size: 32px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  #tp .tpl { font-size: 32px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
              line-height: 1.25; min-height: 40px; }
   #tp .prev { color: #5a5a5a; } #tp .cur { color: #fff; } #tp .next { color: #a8a8a8; } #tp .later { color: #707070; }
   #tp .heading { color: var(--amber); } #tp .read { color: #8c8c8c; }
@@ -663,14 +663,14 @@ function tpRender(message) {
   const rows = [];
   let title = 'Teleprompter', meta = '', status = '', cls = '', dot = false;
   if (message || (!tp.choosing && !tp.script)) {
-    rows.push(`<div class="row msg">${message || 'cargando…'}</div>`);
+    rows.push(`<div class="tpl msg">${message || 'cargando…'}</div>`);
     status = '↓ salir'; cls = 'dim';
   } else if (tp.choosing) {
     title = 'Elige un guion'; meta = `${tp.selected + 1}/${tp.list.length}`;
     const first = Math.max(0, Math.min(tp.selected - 1, tp.list.length - 4));
     tp.list.slice(first, first + 4).forEach((s, i) => {
       const sel = first + i === tp.selected;
-      rows.push(`<div class="row ${sel ? 'sel' : 'item'}">${sel ? '▸ ' : '&nbsp;&nbsp; '}${s.title} · ${s.minutes < 1 ? '&lt;1' : Math.round(s.minutes)} min</div>`);
+      rows.push(`<div class="tpl ${sel ? 'sel' : 'item'}">${sel ? '▸ ' : '&nbsp;&nbsp; '}${s.title} · ${s.minutes < 1 ? '&lt;1' : Math.round(s.minutes)} min</div>`);
     });
     status = 'Espacio leer · ←/→ elegir · Esc salir';
   } else {
@@ -679,7 +679,7 @@ function tpRender(message) {
     meta = `${Math.round(100 * pos / Math.max(1, tp.script.words.length))} %`;
     for (let i = cur - 1; i <= cur + 2; i++) {
       const l = tp.lines[i];
-      if (!l) { rows.push('<div class="row"></div>'); continue; }
+      if (!l) { rows.push('<div class="tpl"></div>'); continue; }
       let role = i < cur ? 'prev' : i === cur ? (t.finished ? 'prev' : 'cur') : i === cur + 1 ? 'next' : 'later';
       if (l.heading && role !== 'prev') role += ' heading';
       let html = esc(l.text);
@@ -687,7 +687,7 @@ function tpRender(message) {
         const n = tp.script.words.slice(l.start, Math.min(pos, l.end)).map((w) => w.text).join(' ').length;
         html = `<span class="read">${esc(l.text.slice(0, n))}</span>${esc(l.text.slice(n))}`;
       }
-      rows.push(`<div class="row ${role}">${html}</div>`);
+      rows.push(`<div class="tpl ${role}">${html}</div>`);
     }
     if (tp.notice) { status = tp.notice; cls = 'err'; }
     else if (t.finished) status = 'fin del guion · Espacio para empezar de nuevo · Esc salir';
