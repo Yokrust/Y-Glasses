@@ -1,6 +1,8 @@
 package dev.yglasses.core
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Máquina de estados del asistente: une conexión, cámara, micrófono y voz, y publica un [HudState].
@@ -33,7 +36,8 @@ class AssistantController(
     private var recording: Job? = null
     private var observers: List<Job> = emptyList()
     private var queryStartedAt: Long? = null
-    private var cameraOpen = false
+    /** Se completa cuando la cámara termina de abrirse (true) o falla (false). */
+    private var cameraReady: Deferred<Boolean>? = null
 
     /** Conecta con el servidor y empieza a observar conexión y eventos. Idempotente. */
     fun start(serverUrl: String) {
@@ -41,8 +45,8 @@ class AssistantController(
         observers = listOf(
             scope.launch { link.connection.collect(::onConnection) },
             scope.launch { link.events.collect(::onEvent) },
-            scope.launch { cameraOpen = runCatching { frames.open() }.isSuccess },
         )
+        cameraReady = scope.async { runCatching { frames.open() }.isSuccess }
         link.connect(serverUrl)
     }
 
@@ -54,8 +58,9 @@ class AssistantController(
         observers = emptyList()
         speaker.stop()
         link.close()
+        cameraReady?.cancel()
+        cameraReady = null
         frames.close()
-        cameraOpen = false
         _state.value = HudState(phase = Phase.OFFLINE, status = "sin conexión")
     }
 
@@ -102,7 +107,7 @@ class AssistantController(
             fail("sin conexión con el servidor")
             return
         }
-        _state.value = HudState(phase = Phase.LISTENING, status = "● escuchando · toca para enviar")
+        _state.value = HudState(phase = Phase.LISTENING, status = "escuchando · toca para enviar")
         recording = scope.launch {
             try {
                 audio.record().collect { chunk -> link.sendAudio(chunk) }
@@ -133,7 +138,9 @@ class AssistantController(
     }
 
     private suspend fun sendFreshFrame() {
-        if (!cameraOpen) return
+        // Si la pregunta llega justo al arrancar, la cámara puede seguir abriéndose: se espera un poco.
+        val ready = withTimeoutOrNull(CAMERA_WAIT_MS) { cameraReady?.await() } ?: false
+        if (!ready) return
         val jpeg = runCatching { frames.capture() }.getOrNull() ?: return
         link.sendFrame(jpeg)
     }
@@ -175,10 +182,7 @@ class AssistantController(
                 queryStartedAt = null
                 _state.value = current.copy(
                     phase = Phase.ANSWER,
-                    status = buildString {
-                        append("toca para preguntar")
-                        if (event.usedImage) append(" · con imagen")
-                    },
+                    status = "toca para preguntar",
                     partialAnswer = "",
                     answerLines = event.lines,
                     usedImage = event.usedImage,
@@ -215,4 +219,8 @@ class AssistantController(
     }
 
     private fun setStatus(status: String) = _state.update { it.copy(status = status) }
+
+    private companion object {
+        const val CAMERA_WAIT_MS = 1_000L
+    }
 }

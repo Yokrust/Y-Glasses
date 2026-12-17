@@ -227,3 +227,27 @@ class AssistantControllerTest {
         assertTrue(!frames.opened)
     }
 }
+
+class AssistantControllerCameraTest {
+    /** Cámara que tarda en abrirse, como la real al arrancar la app. */
+    private class SlowFrames : FrameSource {
+        override suspend fun open() { kotlinx.coroutines.delay(300) }
+        override suspend fun capture() = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 9)
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `pregunta justo al conectar espera a la cámara y envía la foto`() = runTest {
+        val link = FakeLink()
+        val c = AssistantController(link, SlowFrames(), FakeAudio(), FakeSpeaker(), backgroundScope)
+        c.start("ws://test/ws")
+        link.connection.value = ConnectionState.Connected(
+            ServerEvent.Ready("s", "mock", "mock", vision = true, maxLines = 3, charsPerLine = 34),
+        )
+        runCurrent()
+        c.ask("hola") // la cámara todavía se está abriendo
+        testScheduler.advanceTimeBy(500) // el trabajo de backgroundScope no cuenta para advanceUntilIdle
+        runCurrent()
+        assertEquals(listOf("frame:3", ClientMessage.Ask("hola")), link.sent)
+    }
+}

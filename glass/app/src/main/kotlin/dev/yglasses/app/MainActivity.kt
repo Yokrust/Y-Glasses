@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
  * - Pantalla completa inmersiva y pantalla encendida mientras está en primer plano.
  * - Pide CAMERA y RECORD_AUDIO al arrancar y avisa en el HUD si se deniegan.
  * - Extra `server_url` para cambiar el servidor (ver [ServerSettings]).
+ * - Extra `ask` para preguntar por texto, sin micrófono (pruebas por adb):
+ *   `adb shell am start -n dev.yglasses/.MainActivity --es ask "¿qué estoy viendo?"`
  */
 class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
 
@@ -58,6 +60,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
             applyServerExtra(intent)
             vm.announceServer()
             requestMissingPermissions()
+            applyAskExtra(intent)
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -70,6 +73,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         super.onNewIntent(intent)
         setIntent(intent)
         if (applyServerExtra(intent)) vm.announceServer()
+        applyAskExtra(intent)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -125,6 +129,11 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         return vm.setServerUrl(url)
     }
 
+    private fun applyAskExtra(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ASK)?.takeIf { it.isNotBlank() }?.let(vm::ask)
+        intent?.removeExtra(EXTRA_ASK) // que no se repita al recrear la actividad
+    }
+
     private fun requestMissingPermissions() {
         val missing = PERMISSIONS.filterNot { granted(it) }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
@@ -157,5 +166,6 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
 
     private companion object {
         val PERMISSIONS = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        const val EXTRA_ASK = "ask"
     }
 }

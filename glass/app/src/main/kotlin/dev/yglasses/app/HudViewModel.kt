@@ -48,6 +48,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     private val permissionNotice = MutableStateFlow<Notice?>(null)
     private var noticeJob: Job? = null
     private var lastIdleDownAt = 0L
+    private var pendingAsk: String? = null
 
     private val live: StateFlow<HudState> = assistantFlow
         .flatMapLatest { it.state }
@@ -71,6 +72,8 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 // Si empieza algo nuevo mientras se mira el historial, se vuelve al directo.
                 if (s.phase != lastPhase && s.phase in LIVE_INTERRUPTS) cursor.value = null
                 lastPhase = s.phase
+                // Pregunta llegada antes de conectar (extra `ask` al arrancar): se lanza al estar listo.
+                if (s.phase == Phase.IDLE) pendingAsk?.let { pendingAsk = null; assistant.ask(it) }
             }
         }
     }
@@ -115,6 +118,12 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return Effect.NONE
+    }
+
+    /** Pregunta por texto. Si aún no hay conexión, se guarda y se envía al conectar. */
+    fun ask(text: String) {
+        cursor.value = null
+        if (live.value.phase == Phase.OFFLINE) pendingAsk = text else assistant.ask(text)
     }
 
     /**

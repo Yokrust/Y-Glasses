@@ -45,6 +45,23 @@ tools/emulator.sh            # crea el AVD si falta, arranca y espera
 Dentro del emulador, el Mac es `10.0.2.2`, así que el servidor por defecto es `ws://10.0.2.2:8000/ws`.
 `tools/emulator.sh` también hace `adb reverse tcp:8000`, con lo que `ws://localhost:8000/ws` funciona igual.
 
+## Probar contra el servidor
+
+```bash
+cd ../server && uv run yglass-server          # en otra terminal (Gemini/Whisper según server/.env)
+tools/emulator.sh && ./gradlew installDebug
+adb shell am start -n dev.yglasses/.MainActivity                       # abrir la app
+adb shell "am start -n dev.yglasses/.MainActivity --es ask '¿Qué estoy viendo?'"   # preguntar por texto
+adb shell "am start -n dev.yglasses/.MainActivity --es server_url ws://192.168.1.50:8000/ws?token=XXX"
+```
+
+El extra `ask` sirve también en las Glass reales para probar sin micrófono. En el emulador la
+cámara muestra una escena sintética (rectángulos de colores) y el micrófono suele grabar silencio,
+así que una pregunta por voz termina en "no te entendí": el ciclo de voz completo hay que probarlo
+en un teléfono o en las gafas.
+
+![HUD con respuesta real del servidor](docs/screenshots/hud-servidor-real.png)
+
 ## Gestos (Glass EE2 → teclado en el emulador)
 
 | Gesto en el touchpad | Tecla | Acción |
