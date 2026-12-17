@@ -22,6 +22,9 @@ class Settings:
     gemini_model: str = "gemini-3.1-flash-lite"
     gemini_thinking: str | None = "minimal"  # minimal | low | medium | high | none (no enviar)
     gemini_api_key: str | None = None
+    gemini_fallback_model: str | None = None  # p. ej. gemini-3.5-flash-lite; None = sin fallback
+    vlm_hedge_ms: int = 1200  # sin primer token en este tiempo → se lanza el fallback en paralelo
+    memory_turns: int = 3  # preguntas/respuestas anteriores que se pasan al VLM (0 = sin memoria)
     hud_max_lines: int = 3
     hud_chars_per_line: int = 34
     frame_max_age_s: float = 10.0
@@ -42,6 +45,9 @@ class Settings:
             gemini_model=_get("GEMINI_MODEL", d.gemini_model),
             gemini_thinking=None if thinking == "none" else thinking,
             gemini_api_key=_get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY"),
+            gemini_fallback_model=_get("GEMINI_FALLBACK_MODEL"),
+            vlm_hedge_ms=int(_get("VLM_HEDGE_MS", str(d.vlm_hedge_ms))),
+            memory_turns=int(_get("MEMORY_TURNS", str(d.memory_turns))),
             hud_max_lines=int(_get("HUD_MAX_LINES", str(d.hud_max_lines))),
             hud_chars_per_line=int(_get("HUD_CHARS_PER_LINE", str(d.hud_chars_per_line))),
             frame_max_age_s=float(_get("FRAME_MAX_AGE_S", str(d.frame_max_age_s))),

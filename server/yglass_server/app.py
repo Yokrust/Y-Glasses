@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -34,6 +35,8 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
             gemini_model=settings.gemini_model,
             gemini_api_key=settings.gemini_api_key,
             gemini_thinking=settings.gemini_thinking,
+            gemini_fallback_model=settings.gemini_fallback_model,
+            hedge_ms=settings.vlm_hedge_ms,
         )
         log.info("Listo · STT=%s · VLM=%s (visión=%s)", app.state.stt.name, app.state.vlm.name, app.state.vlm.vision)
         yield
@@ -104,6 +107,24 @@ def load_dotenv(path: Path) -> None:
             os.environ.setdefault(key.strip(), value)
 
 
+def ssl_options(env: Mapping[str, str]) -> dict[str, str]:
+    """Opciones TLS para uvicorn a partir de YGLASS_SSL_CERTFILE / YGLASS_SSL_KEYFILE.
+
+    Sin ninguna de las dos → {} (HTTP y ws:// como siempre). Con las dos → HTTPS y wss://.
+    Con solo una, o con un archivo que no existe, se aborta: mejor no arrancar que servir en
+    claro creyendo que va cifrado."""
+    cert = (env.get("YGLASS_SSL_CERTFILE") or "").strip()
+    key = (env.get("YGLASS_SSL_KEYFILE") or "").strip()
+    if not cert and not key:
+        return {}
+    if not (cert and key):
+        raise SystemExit("TLS: hay que definir YGLASS_SSL_CERTFILE y YGLASS_SSL_KEYFILE a la vez.")
+    for path in (cert, key):
+        if not Path(path).expanduser().is_file():
+            raise SystemExit(f"TLS: no existe el archivo {path}")
+    return {"ssl_certfile": str(Path(cert).expanduser()), "ssl_keyfile": str(Path(key).expanduser())}
+
+
 def main() -> None:
     """Punto de entrada: `uv run yglass-server` (lee HOST/PORT de YGLASS_HOST / YGLASS_PORT)."""
     import os
@@ -112,9 +133,13 @@ def main() -> None:
 
     load_dotenv(Path.cwd() / ".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    tls = ssl_options(os.environ)
+    if tls:
+        log.info("TLS activado: HTTPS y wss:// con %s", tls["ssl_certfile"])
     uvicorn.run(
         create_app(),
         host=os.environ.get("YGLASS_HOST", "127.0.0.1"),
         port=int(os.environ.get("YGLASS_PORT", "8000")),
         ws_max_size=4 * 1024 * 1024,
+        **tls,
     )
