@@ -1,0 +1,158 @@
+# Tests JVM y APK debug + release de la app de las gafas (glass/).
+# También es un workflow reutilizable: release.yml lo llama al etiquetar v*.
+#
+# Firma de la APK release (ver "Integración continua" en el README raíz):
+#   - Con los secrets YG_KEYSTORE_BASE64, YG_KEYSTORE_PASSWORD, YG_KEY_ALIAS (y opcionalmente
+#     YG_KEY_PASSWORD) se decodifica el keystore y glass/app/build.gradle.kts lo usa a través de
+#     YG_KEYSTORE_FILE y las demás variables YG_*.
+#   - Sin ellos, o en un pull request, se firma con la clave debug del runner (aviso en el log).
+name: android
+
+on:
+  push:
+    branches: ["**"] # solo ramas: las etiquetas v* las gestiona release.yml
+    paths:
+      - "glass/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "glass/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      signing:
+        description: "Clave con la que se firmó la APK release: release o debug"
+        value: ${{ jobs.build.outputs.signing }}
+      cert-sha256:
+        description: "SHA-256 del certificado que firma la APK release"
+        value: ${{ jobs.build.outputs.cert-sha256 }}
+
+permissions:
+  contents: read
+
+concurrency:
+  # Grupo con prefijo propio: si fuera github.workflow chocaría con el de release.yml al reutilizarlo.
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUILD_TOOLS: "36.1.0"
+
+jobs:
+  build:
+    name: test + assembleDebug + assembleRelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: glass
+    outputs:
+      signing: ${{ steps.keystore.outputs.signing }}
+      cert-sha256: ${{ steps.verify.outputs.cert-sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK (android-37.2, build-tools 36.1.0)
+        uses: android-actions/setup-android@v4
+        with:
+          # cmdline-tools 22.0: la misma versión que en el Mac, que ya conoce los niveles menores (37.2).
+          cmdline-tools-version: "15859902"
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools platforms;android-37.2 build-tools;${{ env.BUILD_TOOLS }}
+
+      - name: Gradle (wrapper validado + caché)
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Keystore de release (opcional)
+        id: keystore
+        env:
+          EVENT: ${{ github.event_name }}
+          YG_KEYSTORE_BASE64: ${{ secrets.YG_KEYSTORE_BASE64 }}
+          YG_KEYSTORE_PASSWORD: ${{ secrets.YG_KEYSTORE_PASSWORD }}
+          YG_KEY_ALIAS: ${{ secrets.YG_KEY_ALIAS }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] || [ -z "$YG_KEYSTORE_BASE64" ]; then
+            echo "signing=debug" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT" = "pull_request" ]; then why="en los pull request no se usa la clave de release"
+            else why="no hay secret YG_KEYSTORE_BASE64"; fi
+            echo "::warning title=APK release firmada con la clave debug::$why. Sirve para probar, no para distribuir: la clave debug del runner puede cambiar de una ejecución a otra."
+            exit 0
+          fi
+          if [ -z "$YG_KEYSTORE_PASSWORD" ] || [ -z "$YG_KEY_ALIAS" ]; then
+            echo "::error title=Firma incompleta::Existe YG_KEYSTORE_BASE64 pero faltan YG_KEYSTORE_PASSWORD o YG_KEY_ALIAS."
+            exit 1
+          fi
+          ks="$RUNNER_TEMP/yglasses-release.jks"
+          printf '%s' "$YG_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > "$ks"
+          chmod 600 "$ks"
+          echo "YG_KEYSTORE_FILE=$ks" >> "$GITHUB_ENV"
+          echo "signing=release" >> "$GITHUB_OUTPUT"
+
+      - name: Tests JVM, APK debug y APK release
+        env:
+          # Solo llegan a Gradle si el paso anterior preparó el keystore.
+          YG_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.signing == 'release' && secrets.YG_KEYSTORE_PASSWORD || '' }}
+          YG_KEY_ALIAS: ${{ steps.keystore.outputs.signing == 'release' && secrets.YG_KEY_ALIAS || '' }}
+          YG_KEY_PASSWORD: ${{ steps.keystore.outputs.signing == 'release' && secrets.YG_KEY_PASSWORD || '' }}
+        run: ./gradlew test :app:assembleDebug :app:assembleRelease
+
+      - name: Comprobar la firma de la APK release
+        id: verify
+        env:
+          SIGNING: ${{ steps.keystore.outputs.signing }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          certs=$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          sha=$(echo "$certs" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
+          echo "cert-sha256=$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "### APK"
+            echo
+            echo "| Variante | Tamaño | Firma |"
+            echo "|---|---:|---|"
+            echo "| debug | $(du -h app/build/outputs/apk/debug/app-debug.apk | cut -f1) | clave debug |"
+            echo "| release (R8) | $(du -h "$apk" | cut -f1) | clave **$SIGNING** · SHA-256 \`$sha\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Borrar el keystore del runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/yglasses-release.jks"
+
+      - name: Subir APK release
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-release
+          path: glass/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Subir mapping de R8 (para desofuscar trazas de la release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping
+          path: glass/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
+      - name: Subir APK debug
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-debug
+          path: glass/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Subir informes de tests y lint (si algo falla)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: informes-gradle
+          path: |
+            glass/*/build/reports/
+            glass/*/build/test-results/
+          if-no-files-found: ignore
