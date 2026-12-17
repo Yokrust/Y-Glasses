@@ -1,0 +1,183 @@
+"""Estado y pipeline de una conexión (una gafa): audio → STT → VLM (+ última imagen) → HUD."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from .config import Settings
+from .hud import clean, format_for_hud
+from .stt import STT, TARGET_RATE
+from .vlm import VLM, system_prompt
+
+log = logging.getLogger(__name__)
+
+KIND_JPEG = 0x01
+KIND_PCM16 = 0x02
+MAX_FRAME_BYTES = 2 * 1024 * 1024
+MAX_AUDIO_SECONDS = 30
+
+SendJson = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+@dataclass
+class Frame:
+    data: bytes
+    received_at: float
+
+
+class Session:
+    def __init__(self, send: SendJson, stt: STT, vlm: VLM, settings: Settings) -> None:
+        self.id = uuid.uuid4().hex[:8]
+        self._send_raw = send
+        self._send_lock = asyncio.Lock()
+        self.stt = stt
+        self.vlm = vlm
+        self.settings = settings
+        self.max_lines = settings.hud_max_lines
+        self.chars_per_line = settings.hud_chars_per_line
+        self.frame: Frame | None = None
+        self.listening = False
+        self.sample_rate = TARGET_RATE
+        self.audio = bytearray()
+        self.task: asyncio.Task | None = None
+
+    async def send(self, msg: dict[str, Any]) -> None:
+        async with self._send_lock:
+            await self._send_raw(msg)
+
+    async def error(self, code: str, message: str) -> None:
+        await self.send({"type": "error", "code": code, "message": message})
+
+    def ready_message(self) -> dict[str, Any]:
+        return {
+            "type": "ready",
+            "session": self.id,
+            "stt": self.stt.name,
+            "vlm": self.vlm.name,
+            "vision": self.vlm.vision,
+            "hud": {"max_lines": self.max_lines, "chars_per_line": self.chars_per_line},
+        }
+
+    # ---- mensajes entrantes ------------------------------------------------------------
+
+    async def on_binary(self, data: bytes) -> None:
+        if not data:
+            return
+        kind, payload = data[0], data[1:]
+        if kind == KIND_JPEG:
+            if len(payload) > MAX_FRAME_BYTES:
+                await self.error("frame_too_large", f"Imagen de {len(payload)} bytes (máx. {MAX_FRAME_BYTES}).")
+                return
+            self.frame = Frame(payload, time.monotonic())
+        elif kind == KIND_PCM16:
+            if not self.listening:
+                return  # audio fuera de listen_start/listen_end: se descarta
+            limit = MAX_AUDIO_SECONDS * self.sample_rate * 2
+            room = limit - len(self.audio)
+            if room > 0:
+                self.audio += payload[:room]
+        else:
+            await self.error("bad_message", f"Tipo binario desconocido: 0x{kind:02x}")
+
+    async def on_json(self, msg: dict[str, Any]) -> None:
+        kind = msg.get("type")
+        if kind == "hello":
+            hud = msg.get("hud") or {}
+            self.max_lines = _clamp(hud.get("max_lines"), 1, 8, self.max_lines)
+            self.chars_per_line = _clamp(hud.get("chars_per_line"), 10, 80, self.chars_per_line)
+            await self.send(self.ready_message())
+        elif kind == "listen_start":
+            self.cancel()
+            self.audio.clear()
+            self.sample_rate = _clamp(msg.get("sample_rate"), 8_000, 48_000, TARGET_RATE)
+            self.listening = True
+        elif kind == "listen_end":
+            if not self.listening:
+                await self.error("bad_message", "listen_end sin listen_start.")
+                return
+            self.listening = False
+            audio, self.audio = bytes(self.audio), bytearray()
+            self._start(self._run(audio=audio))
+        elif kind == "ask":
+            text = str(msg.get("text") or "").strip()
+            if not text:
+                await self.error("bad_message", "ask sin texto.")
+                return
+            self.cancel()
+            self._start(self._run(text=text))
+        elif kind == "cancel":
+            self.cancel()
+            self.listening = False
+            self.audio.clear()
+        elif kind == "ping":
+            await self.send({"type": "pong"})
+        else:
+            await self.error("bad_message", f"Tipo de mensaje desconocido: {kind!r}")
+
+    # ---- pipeline ----------------------------------------------------------------------
+
+    def _start(self, coro: Awaitable[None]) -> None:
+        self.task = asyncio.create_task(coro)
+
+    def cancel(self) -> None:
+        if self.task and not self.task.done():
+            self.task.cancel()
+        self.task = None
+
+    def _fresh_frame(self) -> bytes | None:
+        if self.frame and time.monotonic() - self.frame.received_at <= self.settings.frame_max_age_s:
+            return self.frame.data
+        return None
+
+    async def _run(self, *, audio: bytes | None = None, text: str | None = None) -> None:
+        t0 = time.perf_counter()
+        ms = lambda: round((time.perf_counter() - t0) * 1000)  # noqa: E731
+        timings: dict[str, int] = {}
+        try:
+            if audio is not None:
+                text = await self.stt.transcribe(audio, self.sample_rate)
+                timings["stt_ms"] = ms()
+                await self.send({"type": "transcript", "text": text})
+                if not text:
+                    await self.error("empty_transcript", "No se entendió el audio.")
+                    return
+
+            image = self._fresh_frame()
+            used_image = bool(image) and self.vlm.vision
+            system = system_prompt(self.max_lines, self.chars_per_line)
+            parts: list[str] = []
+            t_vlm = time.perf_counter()
+            async for chunk in self.vlm.stream(text or "", image, system):
+                if not parts:
+                    timings["vlm_first_token_ms"] = round((time.perf_counter() - t_vlm) * 1000)
+                parts.append(chunk)
+                await self.send({"type": "answer_delta", "text": chunk})
+            timings["vlm_ms"] = round((time.perf_counter() - t_vlm) * 1000)
+
+            full = "".join(parts)
+            timings["total_ms"] = ms()
+            await self.send({
+                "type": "answer",
+                "text": clean(full),
+                "lines": format_for_hud(full, self.max_lines, self.chars_per_line),
+                "used_image": used_image,
+                "timings": timings,
+            })
+            log.info("[%s] %r → %d ms %s", self.id, text, timings["total_ms"], timings)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # el error se reporta a las gafas; la conexión sigue viva
+            log.exception("[%s] fallo en el pipeline", self.id)
+            await self.error("backend_error", str(exc) or exc.__class__.__name__)
+
+
+def _clamp(value: Any, lo: int, hi: int, default: int) -> int:
+    try:
+        return max(lo, min(hi, int(value)))
+    except (TypeError, ValueError):
+        return default

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Y-Glasses · Simulador de gafas</title>
+<style>
+  :root { --amber: #ffbf3f; --green: #6cff8f; --red: #ff6b6b; --panel: #1a1a1a; --line: #2c2c2c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #0e0e0e; color: #d6d6d6;
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; color: #fff; }
+  .sub { color: #8a8a8a; margin: 0 0 20px; }
+  .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+
+  /* HUD: 640×360 exacto, negro puro = transparente en el prisma */
+  #hud { width: 640px; height: 360px; background: #000; position: relative; overflow: hidden;
+         border-radius: 6px; outline: 1px solid var(--line); font-family: Roboto, system-ui, sans-serif; }
+  #hud .transcript { position: absolute; top: 18px; left: 28px; right: 28px; color: var(--amber);
+                     font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud .answer { position: absolute; top: 72px; left: 28px; right: 28px; color: #fff;
+                 font-size: 32px; line-height: 1.32; font-weight: 500;
+                 display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #hud .answer.raw { color: #bdbdbd; }
+  #hud .status { position: absolute; bottom: 14px; left: 28px; right: 28px; display: flex;
+                 justify-content: space-between; font-size: 16px; color: var(--green); }
+  #hud .status.err { color: var(--red); }
+
+  .side { display: flex; flex-direction: column; gap: 12px; width: 340px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8a8a8a; margin: 0 0 8px; }
+  video { width: 100%; border-radius: 4px; background: #000; aspect-ratio: 16/9; }
+  button { background: #2b2b2b; color: #eee; border: 1px solid #3a3a3a; border-radius: 6px;
+           padding: 8px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #333; }
+  button.primary { background: #1f3d2a; border-color: #2f6b45; }
+  button.talking { background: #6b2f2f; border-color: #a04545; }
+  input[type=text] { width: 100%; background: #111; color: #eee; border: 1px solid #3a3a3a;
+                     border-radius: 6px; padding: 8px; font: inherit; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .row > * { flex: 1; }
+  label { display: flex; gap: 6px; align-items: center; color: #bbb; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 2px 0; } td:last-child { text-align: right; }
+  .ok { color: var(--green); } .bad { color: var(--red); }
+  #log { height: 120px; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #9a9a9a;
+         white-space: pre-wrap; width: 640px; margin-top: 16px; }
+  kbd { background: #2b2b2b; border: 1px solid #444; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Y-Glasses · Simulador de gafas</h1>
+<p class="sub">Webcam y micrófono del ordenador en lugar de la Glass EE2. El recuadro negro es el HUD a 640×360.</p>
+
+<div class="wrap">
+  <div>
+    <div id="hud">
+      <div class="transcript" id="transcript"></div>
+      <div class="answer" id="answer">Pulsa <b>Activar cámara y micro</b> y mantén <b>Espacio</b> para hablar.</div>
+      <div class="status" id="status"><span id="statusText">conectando…</span><span id="clock"></span></div>
+    </div>
+    <div id="log" class="card"></div>
+  </div>
+
+  <div class="side">
+    <div class="card">
+      <h2>Cámara y micro</h2>
+      <video id="cam" autoplay muted playsinline></video>
+      <div class="row">
+        <button id="mediaBtn" class="primary">Activar cámara y micro</button>
+      </div>
+      <div class="row">
+        <button id="talkBtn" disabled>Mantener para hablar</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="sendImg" checked> Enviar imagen</label>
+        <label><input type="checkbox" id="tts" checked> Voz (TTS)</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pregunta por texto</h2>
+      <input type="text" id="question" placeholder="¿Qué estoy viendo?">
+      <div class="row"><button id="askBtn">Preguntar</button><button id="cancelBtn">Cancelar</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Latencia (objetivo &lt; 1500 ms)</h2>
+      <table>
+        <tr><td>STT</td><td id="t_stt">–</td></tr>
+        <tr><td>VLM primer token</td><td id="t_first">–</td></tr>
+        <tr><td>VLM completo</td><td id="t_vlm">–</td></tr>
+        <tr><td>Servidor total</td><td id="t_total">–</td></tr>
+        <tr><td><b>Extremo a extremo</b></td><td id="t_e2e">–</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Servidor</h2>
+      <div id="server">–</div>
+      <div class="row"><input type="text" id="token" placeholder="token (si YGLASS_TOKEN)"></div>
+      <p class="sub" style="margin:8px 0 0">
+        <kbd>Espacio</kbd> mantener = hablar · <kbd>Enter</kbd> = preguntar · <kbd>Esc</kbd> = cancelar
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const KIND_JPEG = 1, KIND_PCM16 = 2;
+const WORKLET = `
+  class Capture extends AudioWorkletProcessor {
+    process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+  }
+  registerProcessor('capture', Capture);`;
+
+let ws = null, media = null, audioCtx = null;
+let recording = false, chunks = [], chunkLen = 0;
+let tQuery = 0, answerBuf = '';
+
+function log(msg) {
+  const el = $('log');
+  el.textContent += `${new Date().toLocaleTimeString()}  ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+function setStatus(text, isErr = false) {
+  $('statusText').textContent = text;
+  $('status').classList.toggle('err', isErr);
+}
+function setAnswer(text, raw = false) {
+  $('answer').textContent = text;
+  $('answer').classList.toggle('raw', raw);
+}
+setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); }, 1000);
+
+// ---------- WebSocket (con reconexión automática) ----------
+function connect() {
+  const token = $('token').value.trim();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws` + (token ? `?token=${encodeURIComponent(token)}` : ''));
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { setStatus('conectado'); log('conectado'); ws.send(JSON.stringify({type: 'hello', client: 'web-sim'})); };
+  ws.onclose = () => { setStatus('sin conexión · reintentando…', true); setTimeout(connect, 2000); };
+  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
+}
+$('token').addEventListener('change', () => ws && ws.close());
+
+function handle(m) {
+  switch (m.type) {
+    case 'ready':
+      $('server').innerHTML = `STT: <b>${m.stt}</b><br>VLM: <b>${m.vlm}</b> · visión: ` +
+        (m.vision ? '<span class="ok">sí</span>' : '<span class="bad">no (solo texto)</span>') +
+        `<br>HUD: ${m.hud.max_lines} líneas × ${m.hud.chars_per_line} car.`;
+      break;
+    case 'transcript':
+      $('transcript').textContent = m.text ? `“${m.text}”` : '';
+      break;
+    case 'answer_delta':
+      answerBuf += m.text; setAnswer(answerBuf, true);
+      break;
+    case 'answer': {
+      setAnswer(m.lines.join('\n'));
+      $('answer').style.whiteSpace = 'pre-line';
+      setStatus(m.used_image ? 'listo · con imagen' : 'listo');
+      const t = m.timings, e2e = Math.round(performance.now() - tQuery);
+      $('t_stt').textContent = t.stt_ms != null ? `${t.stt_ms} ms` : '–';
+      $('t_first').textContent = t.vlm_first_token_ms != null ? `${t.vlm_first_token_ms} ms` : '–';
+      $('t_vlm').textContent = `${t.vlm_ms} ms`;
+      $('t_total').textContent = `${t.total_ms} ms`;
+      $('t_e2e').innerHTML = `<span class="${e2e < 1500 ? 'ok' : 'bad'}">${e2e} ms</span>`;
+      log(`respuesta (${e2e} ms): ${m.text}`);
+      if ($('tts').checked && m.text) speak(m.text);
+      break;
+    }
+    case 'error':
+      setStatus(`⚠ ${m.message}`, true); log(`error ${m.code}: ${m.message}`);
+      break;
+  }
+}
+
+function speak(text) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = document.documentElement.lang === 'es' ? 'es-ES' : 'en-US';
+  speechSynthesis.speak(u);
+}
+
+// ---------- Cámara y micrófono ----------
+async function startMedia() {
+  try {
+    media = await navigator.mediaDevices.getUserMedia({
+      video: {width: {ideal: 1280}, height: {ideal: 720}},
+      audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true},
+    });
+  } catch (e) { log(`sin acceso a cámara/micro: ${e.message}`); setStatus('sin cámara/micro', true); return; }
+  $('cam').srcObject = media;
+  try { audioCtx = new AudioContext({sampleRate: 16000}); } catch { audioCtx = new AudioContext(); }
+  await audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
+  const node = new AudioWorkletNode(audioCtx, 'capture');
+  node.port.onmessage = (e) => { if (recording) pushAudio(e.data); };
+  const mute = audioCtx.createGain(); mute.gain.value = 0;
+  audioCtx.createMediaStreamSource(media).connect(node).connect(mute).connect(audioCtx.destination);
+  $('mediaBtn').textContent = 'Cámara y micro activos'; $('mediaBtn').disabled = true;
+  $('talkBtn').disabled = false;
+  setAnswer('Mantén Espacio (o el botón) y habla.');
+  log(`micro a ${audioCtx.sampleRate} Hz`);
+}
+
+function pushAudio(f32) {
+  chunks.push(f32); chunkLen += f32.length;
+  if (chunkLen >= audioCtx.sampleRate / 10) flushAudio();  // ~100 ms por mensaje
+}
+function flushAudio() {
+  if (!chunkLen || !ws || ws.readyState !== 1) { chunks = []; chunkLen = 0; return; }
+  const out = new Uint8Array(1 + chunkLen * 2), dv = new DataView(out.buffer);
+  out[0] = KIND_PCM16;
+  let o = 1;
+  for (const c of chunks) for (let i = 0; i < c.length; i++, o += 2) {
+    const s = Math.max(-1, Math.min(1, c[i]));
+    dv.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  ws.send(out); chunks = []; chunkLen = 0;
+}
+
+async function sendFrame() {
+  const v = $('cam');
+  if (!$('sendImg').checked || !media || !v.videoWidth) return false;
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.7));
+  const jpg = new Uint8Array(await blob.arrayBuffer());
+  const out = new Uint8Array(jpg.length + 1); out[0] = KIND_JPEG; out.set(jpg, 1);
+  ws.send(out);
+  return true;
+}
+
+function resetView(msg) {
+  speechSynthesis.cancel(); answerBuf = '';
+  $('answer').style.whiteSpace = ''; setAnswer(msg, true);
+}
+
+// ---------- Acciones (equivalen a los gestos de la Glass) ----------
+async function talkStart() {
+  if (recording || !audioCtx || !ws || ws.readyState !== 1) return;
+  await audioCtx.resume();
+  ws.send(JSON.stringify({type: 'listen_start', sample_rate: audioCtx.sampleRate}));
+  recording = true; $('talkBtn').classList.add('talking');
+  $('transcript').textContent = ''; resetView('Escuchando…'); setStatus('● grabando');
+}
+async function talkEnd() {
+  if (!recording) return;
+  recording = false; $('talkBtn').classList.remove('talking');
+  flushAudio();
+  await sendFrame();                // la imagen va antes que listen_end
+  tQuery = performance.now();
+  ws.send(JSON.stringify({type: 'listen_end'}));
+  resetView('Pensando…'); setStatus('procesando…');
+}
+async function ask() {
+  const text = $('question').value.trim();
+  if (!text || !ws || ws.readyState !== 1) return;
+  await sendFrame();
+  tQuery = performance.now();
+  ws.send(JSON.stringify({type: 'ask', text}));
+  $('transcript').textContent = `“${text}”`; resetView('Pensando…'); setStatus('procesando…');
+}
+function cancel() {
+  if (recording) { recording = false; $('talkBtn').classList.remove('talking'); chunks = []; chunkLen = 0; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({type: 'cancel'}));
+  resetView('Cancelado'); setStatus('cancelado');
+}
+
+$('mediaBtn').onclick = startMedia;
+$('askBtn').onclick = ask;
+$('cancelBtn').onclick = cancel;
+$('talkBtn').addEventListener('pointerdown', talkStart);
+$('talkBtn').addEventListener('pointerup', talkEnd);
+$('talkBtn').addEventListener('pointerleave', talkEnd);
+$('question').addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) talkStart(); }
+  if (e.key === 'Escape') cancel();
+});
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !(e.target.tagName === 'INPUT' && e.target.type === 'text')) { e.preventDefault(); talkEnd(); }
+});
+
+connect();
+</script>
+</body>
+</html>
