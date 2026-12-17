@@ -192,6 +192,79 @@ añadir uno, copia un `.md` o `.txt` a `YGLASS_SCRIPTS_DIR`: se lee en cada peti
 Whisper conviene `YGLASS_STT=faster-whisper` y `base` en CPU: cada parcial de 4 s tarda
 ~0,4–0,5 s con la máquina tranquila (`tools/bench_partial.py`).
 
+## HUD de telemetría (MQTT)
+
+Un "HUD pasivo": alertas de alta prioridad, estado de scripts remotos y métricas que llegan por
+MQTT y se ven en las gafas sin preguntar nada. Las gafas no hablan MQTT: el servidor se suscribe
+y reenvía cada mensaje, ya normalizado, por el WebSocket de siempre (`telemetry`,
+`telemetry_snapshot`, `telemetry_ack`; ver `docs/protocolo.md`). Código:
+`yglass_server/telemetry.py`. **Sin `YGLASS_MQTT_URL` todo queda desactivado** y el servidor
+funciona igual que siempre.
+
+```bash
+uv sync --extra mqtt                     # aiomqtt + PyYAML
+YGLASS_MQTT_URL=mqtt://localhost:1883 \
+YGLASS_MQTT_RULES=telemetry_rules.example.yaml uv run yglass-server
+```
+
+| Variable | Por defecto | Qué hace |
+|---|---|---|
+| `YGLASS_MQTT_URL` | — | `mqtt://[usuario[:contraseña]@]host[:1883]` o `mqtts://…[:8883]` (TLS). Sin ella, no hay telemetría. |
+| `YGLASS_MQTT_TOPICS` | `yglass/#` | Tópicos separados por comas (comodines `+` y `#`). |
+| `YGLASS_MQTT_RULES` | — | Reglas por tópico, en YAML o JSON (ver abajo). Un archivo con errores impide arrancar (con el motivo). |
+| `YGLASS_MQTT_INTERVAL_S` | `5` | Como mucho un evento por tópico cada tanto; se envía el último. |
+| `YGLASS_MQTT_USERNAME` / `YGLASS_MQTT_PASSWORD` | — | Pisan los de la URL (para no escribir la contraseña en ella). |
+| `YGLASS_MQTT_CA_FILE` | — | CA propia (`.pem`) para un broker con certificado autofirmado; implica TLS. |
+| `YGLASS_TELEMETRY_HISTORY` | `50` | Eventos guardados para el snapshot de cada conexión nueva. |
+
+Si el broker no está o se cae, el servidor reintenta con backoff exponencial (1 s, 2 s, 4 s…
+hasta 60 s) sin afectar al resto. `GET /health` incluye entonces `telemetry` con el broker,
+si está conectado, el último error y contadores (recibidos, enviados, agrupados, clientes).
+
+**Qué se acepta en cada mensaje MQTT:**
+
+- JSON con `level` (`info` · `warn` · `alert`; también `warning`, `error`, `critical`…),
+  `title`, `text` (o `message` / `msg` / `status`), `value`, `unit` y `ts` (s o ms);
+- un número (`42.5`) → `value`; el texto será `42,5` (o lo que diga la regla);
+- texto plano → `text`, nivel `info`. Un mensaje vacío (borrar un retained) se ignora.
+
+**Reglas** (`telemetry_rules.example.yaml`; gana la primera cuyo `topic` case):
+
+```yaml
+rules:
+  - topic: "yglass/alertas/#"          # todo lo de alertas/ es alerta
+    level: alert
+  - topic: "yglass/metricas/cpu"       # umbrales sobre el valor numérico
+    title: "CPU"
+    text: "{value:.0f} %"
+    warn_above: 80
+    alert_above: 95
+  - topic: "yglass/scripts/+"
+    min_interval_s: 2                  # límite propio de este tópico
+  - topic: "yglass/debug/#"
+    drop: true                         # no llega a las gafas
+```
+
+`level` fija el nivel (pisa el del mensaje); los umbrales (`warn_above`, `alert_above`,
+`warn_below`, `alert_below`), si el mensaje trae un valor numérico, deciden el nivel por encima
+de todo. `title` y `text` son plantillas con `{topic}`, `{last}` (último nivel del tópico),
+`{value}`, `{unit}` y `{text}`.
+
+**Demo.** Con Mosquitto (`brew install mosquitto`; mejor en primer plano que como servicio):
+
+```bash
+mosquitto -p 1883                                   # otra terminal
+uv run python tools/mqtt_demo.py                    # CPU, disco, backup y alertas
+uv run python tools/mqtt_demo.py --alert "nginx caído" --text "web-2 no responde"
+```
+
+En las gafas, una **alerta** aparece como aviso superpuesto en cualquier modo (sin tapar una
+pregunta o respuesta en curso: espera) y se anuncia por voz; **tap** la reconoce. `info` y
+`warn` van al **panel de telemetría**: mantener pulsado el touchpad (o tecla **M**) lo abre,
+adelante / atrás lo recorren y abajo lo cierra (ver `glass/README.md`).
+
+![Alerta superpuesta en el HUD](../glass/docs/screenshots/telemetria-alerta.png)
+
 ## Tests
 
 ```bash
@@ -204,6 +277,7 @@ uv run pytest
 |---|---|
 | `tools/bench_stt.py` | WER y latencia de Whisper con frases cortas generadas con `say` (voces es_ES y es_MX), por modelo y con/sin `initial_prompt`. No descarga modelos salvo con `--allow-download`. |
 | `tools/bench_partial.py` | Latencia de los parciales del teleprompter (guiones leídos con `say`, ventana e intervalo como el servidor) y, con `--fixtures`, los datos de prueba de `ReadingTracker` en `glass/core`. |
+| `tools/mqtt_demo.py` | No mide: publica métricas, estado de un script y alertas de ejemplo por MQTT (demo del HUD de telemetría). |
 | `tools/bench_vlm.py` | Latencia extremo a extremo de un servidor arrancado (`ask` + imagen): mediana, p90 y qué modelo respondió. Cada pregunta es una petición al VLM. |
 
 ## Estructura
@@ -215,6 +289,7 @@ uv run pytest
 | `yglass_server/stt.py` | Backends de voz a texto |
 | `yglass_server/vlm.py` | Backends de visión/lenguaje + prompt del sistema |
 | `yglass_server/teleprompter.py` | Guiones del teleprompter: `/api/scripts` |
+| `yglass_server/telemetry.py` | HUD de telemetría: puente MQTT, reglas, límite por tópico, snapshot y acks |
 | `yglass_server/hud.py` | Limpieza de markdown y corte a N líneas |
 | `yglass_server/static/sim.html` | Simulador web de las gafas |
 

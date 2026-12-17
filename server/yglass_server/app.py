@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
 from collections.abc import Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -17,6 +19,7 @@ from .config import Settings
 from .inventory import create_router as inventory_router
 from .session import Session
 from .stt import STT, build_stt
+from .telemetry import ClientFactory, TelemetryHub, build_telemetry
 from .teleprompter import router as scripts_router
 from .vlm import VLM, build_vlm
 
@@ -24,7 +27,14 @@ log = logging.getLogger("yglass")
 STATIC = Path(__file__).parent / "static"
 
 
-def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VLM | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    stt: STT | None = None,
+    vlm: VLM | None = None,
+    telemetry: TelemetryHub | None = None,
+    mqtt_client_factory: ClientFactory | None = None,
+) -> FastAPI:
+    """`telemetry` / `mqtt_client_factory`: solo para tests (hub propio, broker MQTT falso)."""
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -43,8 +53,17 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
             gemini_fallback_model=settings.gemini_fallback_model,
             hedge_ms=settings.vlm_hedge_ms,
         )
+        # Telemetría MQTT (telemetry.py): sin YGLASS_MQTT_URL, hub = None y nada cambia.
+        app.state.telemetry, bridge = build_telemetry(settings, telemetry, mqtt_client_factory)
+        bridge_task = asyncio.create_task(bridge.run()) if bridge else None
         log.info("Listo · STT=%s · VLM=%s (visión=%s)", app.state.stt.name, app.state.vlm.name, app.state.vlm.vision)
         yield
+        if bridge_task:
+            bridge_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await bridge_task
+        if app.state.telemetry:
+            await app.state.telemetry.close()
 
     app = FastAPI(title="Y-Glasses server", version=__version__, lifespan=lifespan)
     app.include_router(scripts_router(settings))  # guiones del teleprompter: /api/scripts
@@ -56,13 +75,16 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
 
     @app.get("/health")
     async def health() -> dict:
-        return {
+        body = {
             "ok": True,
             "version": __version__,
             "stt": app.state.stt.name,
             "vlm": app.state.vlm.name,
             "vision": app.state.vlm.vision,
         }
+        if app.state.telemetry:
+            body["telemetry"] = asdict(app.state.telemetry.status)
+        return body
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket, token: str | None = None) -> None:
@@ -70,10 +92,14 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
             await ws.close(code=1008)
             return
         await ws.accept()
-        session = Session(ws.send_json, ws.app.state.stt, ws.app.state.vlm, settings)
+        hub = ws.app.state.telemetry
+        session = Session(ws.send_json, ws.app.state.stt, ws.app.state.vlm, settings, telemetry=hub)
         log.info("[%s] conectado desde %s", session.id, ws.client)
         await session.send(session.ready_message())
+        detach = hub.attach(session.send) if hub else None
         try:
+            if hub:
+                await session.send(hub.snapshot_message())
             while True:
                 msg = await ws.receive()
                 if msg["type"] == "websocket.disconnect":
@@ -92,6 +118,8 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
         except WebSocketDisconnect:
             pass
         finally:
+            if detach:
+                detach()
             session.cancel()
             log.info("[%s] desconectado", session.id)
 

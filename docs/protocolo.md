@@ -30,6 +30,7 @@ Hay dos tipos de mensaje:
 | `ask` | `text` | Pregunta por texto, sin STT (útil para pruebas o teclado). |
 | `cancel` | — | Cancela la pregunta en curso (gesto: deslizar hacia abajo). |
 | `reset` | — | *(opcional, nuevo)* Borra la memoria corta de la sesión: la siguiente pregunta empieza sin contexto. No tiene respuesta. |
+| `telemetry_ack` | `id` | *(opcional, nuevo)* Alerta de telemetría vista: el servidor la marca y avisa a todas las conexiones con `telemetry_acked`. Sin telemetría, o con un `id` desconocido, se ignora (sin error). Ver [Telemetría](#telemetría-hud-pasivo). |
 | `ping` | — | Responde `pong`. |
 
 **Orden recomendado al soltar el botón:** enviar primero el JPEG (`0x01`) y después `listen_end`.
@@ -46,6 +47,12 @@ El WebSocket conserva el orden, así que la imagen llega antes de procesar.
 | `answer` | `text`, `lines[]`, `used_image`, `model`, `timings` | Respuesta final. `lines` ya viene cortada para el HUD; `text` completo es para TTS. `model` *(opcional, nuevo)*: el modelo que respondió (p. ej. `gemini-3.1-flash-lite`, o el de fallback si el primario tardó o falló). |
 | `error` | `code`, `message` | `empty_transcript`, `bad_message`, `backend_error`, … |
 | `pong` | — | Respuesta a `ping`. |
+| `telemetry_snapshot` | `events[]` | *(opcional, nuevo)* Solo si el servidor tiene telemetría: justo después de `ready`, los últimos eventos guardados (del más antiguo al más reciente). |
+| `telemetry` | `id`, `topic`, `level`, `title`, `text`, `ts` | *(opcional, nuevo)* Un evento de telemetría (MQTT), a **todas** las conexiones. |
+| `telemetry_acked` | `id` | *(opcional, nuevo)* Una alerta se ha reconocido (desde estas gafas u otra conexión). |
+
+`ready` lleva además `"telemetry": true` cuando el servidor tiene la telemetría activada
+(`YGLASS_MQTT_URL`); si no, el campo no aparece.
 
 `timings` (ms): `stt_ms`, `vlm_first_token_ms`, `vlm_ms`, `total_ms`
 (desde que el servidor recibe `listen_end`/`ask` hasta la respuesta final).
@@ -92,6 +99,54 @@ por debajo del intervalo de 0,8 s (ver `server/tools/bench_partial.py`).
 
 `cancel` (o un nuevo `listen_start`) para los parciales al momento. En modo `ask` con `partial`,
 tras `listen_end` ya no llegan más parciales: llega el `transcript` (de todo el audio) y la respuesta.
+
+## Telemetría (HUD pasivo)
+
+Notificaciones de alta prioridad, estado de scripts remotos y métricas de infraestructura. Las
+gafas no hablan MQTT: el **servidor** se suscribe a los tópicos de `YGLASS_MQTT_TOPICS`, normaliza
+cada mensaje y lo reenvía por este mismo WebSocket. Sin `YGLASS_MQTT_URL` no hay telemetría y
+no se envía ninguno de estos mensajes (configuración y reglas: `server/README.md`).
+
+```json
+{"type": "telemetry", "id": "3f9c0a1b2c4d", "topic": "yglass/alertas/nginx",
+ "level": "alert", "title": "nginx caído", "text": "web-2 no responde en :443", "ts": 1765969200123}
+```
+
+| Campo | Qué es |
+|---|---|
+| `id` | Identificador del evento (texto opaco, único). Es lo que se devuelve en `telemetry_ack`. |
+| `topic` | Tópico MQTT de origen. El panel de las gafas muestra el **último** evento de cada tópico. |
+| `level` | `info` · `warn` · `alert`. Solo `alert` interrumpe (aviso superpuesto y voz); `info` y `warn` van al panel. |
+| `title` | Una línea (≤ 48 caracteres). Por defecto, el último nivel del tópico (`cpu`). |
+| `text` | El mensaje o el valor (≤ 160 caracteres, sin saltos de línea). Puede estar vacío. |
+| `ts` | Cuándo ocurrió, en **milisegundos** desde epoch (UTC): el del mensaje si traía `ts`, si no, la llegada al servidor. |
+| `acked` | Solo en `telemetry_snapshot`, y solo `true`: alerta ya reconocida. |
+
+**Frecuencia.** Como mucho un evento cada `YGLASS_MQTT_INTERVAL_S` (5 s) **por tópico**: si
+llegan más, se envía el último al cumplirse el intervalo. Al agrupar, un nivel menor no pisa a
+uno mayor pendiente (una alerta aplazada no se pierde porque detrás llegue un `info`).
+
+**Snapshot.** Al conectar, tras `ready`, llega siempre un `telemetry_snapshot` (aunque esté
+vacío) con hasta `YGLASS_TELEMETRY_HISTORY` (50) eventos: el último de cada tópico y todas las
+alertas recientes, con `acked: true` las ya vistas. El cliente debe **sustituir** su estado por
+el del snapshot, no sumarlo: así, al volver de segundo plano (la app cierra el WebSocket al
+pausarse), el panel queda al día. Los eventos que lleguen después ya son en directo.
+
+```json
+{"type": "telemetry_snapshot", "events": [
+  {"id": "a1", "topic": "yglass/metricas/cpu", "level": "info", "title": "CPU", "text": "41 %", "ts": 1765969100000},
+  {"id": "b2", "topic": "yglass/alertas/disco", "level": "alert", "title": "Disco /var al 96 %", "text": "", "ts": 1765969000000, "acked": true}
+]}
+```
+
+**Reconocer una alerta.** `{"type": "telemetry_ack", "id": "b2"}`. El servidor responde a
+**todas** las conexiones con `{"type": "telemetry_acked", "id": "b2"}` (también a quien la
+reconoció), y desde entonces sale con `acked: true` en los snapshots. Solo se reconocen
+alertas; repetir el ack, o reconocer un `info`, no hace nada.
+
+**Varias conexiones.** El servidor reenvía la telemetría a cada WebSocket abierto, sea cual sea
+su uso. La app de las gafas abre una conexión propia para la telemetría y las demás (asistente,
+teleprompter) ignoran estos mensajes.
 
 ## Guiones del teleprompter (HTTP)
 

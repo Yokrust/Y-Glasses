@@ -34,6 +34,15 @@ class Settings:
     hud_chars_per_line: int = 34
     frame_max_age_s: float = 10.0
     auth_token: str | None = None
+    # HUD de telemetría (telemetry.py). Sin mqtt_url, desactivado y sin ningún efecto.
+    mqtt_url: str | None = None  # mqtt://usuario:contraseña@host:1883 · mqtts://… (TLS)
+    mqtt_topics: tuple[str, ...] = ("yglass/#",)
+    mqtt_rules: str | None = None  # reglas por tópico (YAML o JSON)
+    mqtt_interval_s: float = 5.0  # como mucho 1 mensaje cada tanto por tópico (se queda el último)
+    mqtt_username: str | None = None  # pisan los de la URL
+    mqtt_password: str | None = None
+    mqtt_ca_file: str | None = None  # CA propia para mqtts:// (implica TLS)
+    telemetry_history: int = 50  # eventos que se guardan para el telemetry_snapshot
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -61,4 +70,13 @@ class Settings:
             hud_chars_per_line=int(_get("HUD_CHARS_PER_LINE", str(d.hud_chars_per_line))),
             frame_max_age_s=float(_get("FRAME_MAX_AGE_S", str(d.frame_max_age_s))),
             auth_token=_get("TOKEN"),
+            mqtt_url=_get("MQTT_URL"),
+            mqtt_topics=tuple(t.strip() for t in _get("MQTT_TOPICS", ",".join(d.mqtt_topics)).split(",") if t.strip())
+            or d.mqtt_topics,
+            mqtt_rules=_get("MQTT_RULES"),
+            mqtt_interval_s=float(_get("MQTT_INTERVAL_S", str(d.mqtt_interval_s))),
+            mqtt_username=_get("MQTT_USERNAME"),
+            mqtt_password=_get("MQTT_PASSWORD"),
+            mqtt_ca_file=_get("MQTT_CA_FILE"),
+            telemetry_history=int(_get("TELEMETRY_HISTORY", str(d.telemetry_history))),
         )
