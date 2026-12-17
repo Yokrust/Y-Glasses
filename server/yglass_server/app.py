@@ -27,7 +27,10 @@ def create_app(settings: Settings | None = None, stt: STT | None = None, vlm: VL
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.stt = stt or build_stt(settings.stt_backend, settings.whisper_model, settings.stt_language)
+        app.state.stt = stt or build_stt(
+            settings.stt_backend, settings.whisper_model, settings.stt_language, settings.whisper_prompt,
+            settings.whisper_device, settings.whisper_compute_type,
+        )
         app.state.vlm = vlm or await build_vlm(
             settings.vlm_backend,
             ollama_url=settings.ollama_url,

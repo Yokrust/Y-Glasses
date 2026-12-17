@@ -48,6 +48,69 @@ YGLASS_HOST=0.0.0.0 YGLASS_TOKEN=$(openssl rand -hex 16) uv run yglass-server
 
 Las gafas se conectan a `ws://<IP-del-servidor>:8000/ws?token=<TOKEN>`.
 
+### HTTPS y `wss://` (TLS opcional)
+
+Con `YGLASS_SSL_CERTFILE` y `YGLASS_SSL_KEYFILE` el servidor sirve por HTTPS y el WebSocket pasa
+a ser `wss://` (el token deja de viajar en claro por la wifi). Si solo se define una de las dos,
+o un archivo no existe, el servidor no arranca.
+
+**1. Crear un certificado autofirmado para la red local** (válido para la IP del Mac):
+
+```bash
+cd server
+mkdir -p certs                        # certs/ y *.pem están en .gitignore
+IP=$(ipconfig getifaddr en0)          # IP del Mac en la wifi (en Linux: hostname -I)
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+  -keyout certs/yglass-key.pem -out certs/yglass-cert.pem \
+  -subj "/CN=Y-Glasses servidor" \
+  -addext "subjectAltName=IP:$IP,IP:127.0.0.1,DNS:localhost" \
+  -addext "extendedKeyUsage=serverAuth"
+```
+
+- La IP **tiene que estar en `subjectAltName`**: Android (OkHttp) comprueba el SAN y no el CN.
+  Si la IP del Mac cambia, el certificado deja de valer: reserva la IP en el router (DHCP
+  estático) o añade varias `IP:` separadas por comas. Android 8.1 no resuelve nombres `.local`.
+- `yglass-key.pem` es secreto y se queda en el Mac. A las gafas solo va `yglass-cert.pem`.
+
+**2. Arrancar con TLS:**
+
+```bash
+YGLASS_HOST=0.0.0.0 YGLASS_TOKEN=$(openssl rand -hex 16) \
+YGLASS_SSL_CERTFILE=certs/yglass-cert.pem YGLASS_SSL_KEYFILE=certs/yglass-key.pem \
+uv run yglass-server
+```
+
+Comprobar desde otra terminal: `curl --cacert certs/yglass-cert.pem https://$IP:8000/health`.
+El simulador en `https://…:8000/` funciona (usa `wss://` solo); el navegador avisará del
+certificado autofirmado la primera vez.
+
+**3. Qué tiene que hacer la app Android para confiar en él** (Glass EE2, Android 8.1):
+
+Desde Android 7 las apps no confían en certificados instalados por el usuario, así que hay que
+declararlo en la app con una *Network Security Config* (OkHttp la respeta sin cambiar código):
+
+1. Copiar **solo el certificado** a `glass/app/src/main/res/raw/yglass_server.pem`.
+2. Crear `glass/app/src/main/res/xml/network_security_config.xml`:
+   ```xml
+   <network-security-config>
+       <base-config>
+           <trust-anchors>
+               <certificates src="system" />
+               <certificates src="@raw/yglass_server" />
+           </trust-anchors>
+       </base-config>
+   </network-security-config>
+   ```
+3. En el `AndroidManifest.xml`, dentro de `<application>`:
+   `android:networkSecurityConfig="@xml/network_security_config"`.
+4. Configurar la URL `wss://<IP>:8000/ws?token=<TOKEN>` (la app ya acepta `wss://`).
+5. La fecha de las gafas tiene que ser correcta: con el reloj atrasado el certificado aún "no
+   es válido" y el handshake falla.
+
+Al regenerar el certificado hay que volver a compilar la app con el nuevo `.pem`. Alternativa
+sin recompilar la configuración: un `X509TrustManager` en OkHttp construido a partir del `.pem`
+(o `CertificatePinner` con el hash de la clave pública) solo para este servidor.
+
 ## Variables de entorno
 
 | Variable | Por defecto | Valores |
@@ -61,6 +124,13 @@ Las gafas se conectan a `ws://<IP-del-servidor>:8000/ws?token=<TOKEN>`.
 | `YGLASS_GEMINI_MODEL` | `gemini-3.1-flash-lite` | el más rápido y estable en las pruebas (~0,9 s con imagen) |
 | `YGLASS_GEMINI_THINKING` | `minimal` | `minimal`, `low`, `medium`, `high`, `none` (más razonamiento = más latencia) |
 | `YGLASS_GEMINI_API_KEY` | — | también vale `GEMINI_API_KEY` |
+| `YGLASS_GEMINI_FALLBACK_MODEL` | — | p. ej. `gemini-3.5-flash-lite`. Sin definir: sin fallback (como antes) |
+| `YGLASS_VLM_HEDGE_MS` | `1200` | si el primario no da el primer token en este tiempo, se lanza el fallback en paralelo (`0` = los dos a la vez) |
+| `YGLASS_MEMORY_TURNS` | `3` | preguntas/respuestas anteriores que se pasan al modelo como contexto (`0` = sin memoria) |
+| `YGLASS_WHISPER_PROMPT` | vocabulario del dominio | `initial_prompt` de Whisper (ver `DEFAULT_WHISPER_PROMPT` en `stt.py`); `none` = sin prompt |
+| `YGLASS_WHISPER_DEVICE` | `auto` | `auto` (CPU en Mac), `cpu`, `mps` (GPU de Apple Silicon: ~2× más rápido), `cuda` |
+| `YGLASS_WHISPER_COMPUTE` | — | tipo de cómputo de CTranslate2; por defecto `int8` en CPU y `float16` en `mps`/`cuda` |
+| `YGLASS_SSL_CERTFILE` / `YGLASS_SSL_KEYFILE` | — | las dos → HTTPS y `wss://` |
 | `YGLASS_HUD_MAX_LINES` | `3` | |
 | `YGLASS_HUD_CHARS_PER_LINE` | `34` | |
 | `YGLASS_FRAME_MAX_AGE_S` | `10` | imágenes más viejas no se usan |
@@ -78,6 +148,13 @@ voz con la síntesis del navegador y medición de latencia extremo a extremo (ob
 ```bash
 uv run pytest
 ```
+
+## Herramientas de medida
+
+| Script | Qué mide |
+|---|---|
+| `tools/bench_stt.py` | WER y latencia de Whisper con frases cortas generadas con `say` (voces es_ES y es_MX), por modelo y con/sin `initial_prompt`. No descarga modelos salvo con `--allow-download`. |
+| `tools/bench_vlm.py` | Latencia extremo a extremo de un servidor arrancado (`ask` + imagen): mediana, p90 y qué modelo respondió. Cada pregunta es una petición al VLM. |
 
 ## Estructura
 

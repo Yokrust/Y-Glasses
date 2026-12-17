@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from .stt import DEFAULT_WHISPER_PROMPT
+
 
 def _get(name: str, default: str | None = None) -> str | None:
     value = os.environ.get(f"YGLASS_{name}")
@@ -16,6 +18,9 @@ class Settings:
     stt_backend: str = "mock"  # mock | faster-whisper
     whisper_model: str = "base"  # tiny | base | small | medium | large-v3 ...
     stt_language: str | None = "es"  # None = autodetectar
+    whisper_prompt: str | None = DEFAULT_WHISPER_PROMPT  # initial_prompt de Whisper; None = sin prompt
+    whisper_device: str = "auto"  # auto (CPU en Mac) | cpu | mps (GPU de Apple, ~2× más rápido) | cuda
+    whisper_compute_type: str | None = None  # None = int8 en CPU, float16 en mps/cuda
     vlm_backend: str = "mock"  # mock | ollama | gemini
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "gemma3:4b"
@@ -35,10 +40,14 @@ class Settings:
         d = cls()
         lang = _get("STT_LANGUAGE", d.stt_language)
         thinking = _get("GEMINI_THINKING", d.gemini_thinking)
+        prompt = _get("WHISPER_PROMPT", d.whisper_prompt)
         return cls(
             stt_backend=_get("STT", d.stt_backend),
             whisper_model=_get("WHISPER_MODEL", d.whisper_model),
             stt_language=None if lang == "auto" else lang,
+            whisper_prompt=None if prompt == "none" else prompt,
+            whisper_device=_get("WHISPER_DEVICE", d.whisper_device),
+            whisper_compute_type=_get("WHISPER_COMPUTE"),
             vlm_backend=_get("VLM", d.vlm_backend),
             ollama_url=_get("OLLAMA_URL", d.ollama_url),
             ollama_model=_get("OLLAMA_MODEL", d.ollama_model),

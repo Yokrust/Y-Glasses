@@ -1,0 +1,4 @@
+# Certificados TLS locales: la clave privada nunca va a git.
+certs/
+*.pem
+*.key
