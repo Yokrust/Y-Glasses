@@ -1,0 +1,54 @@
+# Y-Glasses · app de las gafas (Google Glass EE2)
+
+Cliente ligero para Glass EE2 (Android 8.1, API 27). Captura voz e imagen, las envía al
+servidor "cerebro" ([`../server`](../server/README.md)) y pinta la respuesta en el HUD de 640×360.
+Protocolo: [`../docs/protocolo.md`](../docs/protocolo.md).
+
+## Módulos
+
+```
+:app ─────► :core ◄──── :client   (Kotlin/JVM: WebSocket OkHttp)
+  │           ▲
+  └──► :capture (Android: Camera2 + AudioRecord)
+```
+
+| Módulo | Tipo | Contenido |
+|---|---|---|
+| `:core` | Kotlin/JVM | **Contratos** ([`Contracts.kt`](core/src/main/kotlin/dev/yglasses/core/Contracts.kt)), modelos del protocolo, `HudState` y `AssistantController` (la máquina de estados). Sin Android: se prueba con tests JVM. |
+| `:client` | Kotlin/JVM | `GlassLink` sobre OkHttp WebSocket: codificación JSON/binaria, reconexión con backoff, ping. |
+| `:capture` | Android lib | `FrameSource` (Camera2 → JPEG 640×360) y `AudioSource` (AudioRecord 16 kHz PCM16 + NS/AGC/AEC). |
+| `:app` | Android app | HUD con tarjetas, gestos del touchpad, TTS, configuración del servidor y el cableado final. |
+
+**Regla:** los módulos solo se hablan a través de las interfaces de `:core`. Cambiar una firma de
+`Contracts.kt`, `Protocol.kt` o `HudState.kt` afecta a todos: hacerlo solo de forma coordinada.
+
+## Toolchain
+
+JDK 17 + Android SDK (Homebrew `android-commandlinetools`), Gradle 9.9.4 (wrapper), AGP 9.5.3,
+Kotlin 2.5.0, compileSdk 37.2, minSdk 27.
+
+```bash
+source tools/env.sh          # JAVA_HOME y ANDROID_HOME
+./gradlew assembleDebug      # APK en app/build/outputs/apk/debug/
+./gradlew test               # tests JVM de todos los módulos
+```
+
+## Emulador "glass_ee2"
+
+Android 8.1 sin Google APIs, 640×360 a 240 dpi, con teclado (simula los gestos).
+
+```bash
+tools/emulator.sh            # crea el AVD si falta, arranca y espera
+./gradlew installDebug
+```
+
+Dentro del emulador, el Mac es `10.0.2.2`, así que el servidor por defecto es `ws://10.0.2.2:8000/ws`.
+`tools/emulator.sh` también hace `adb reverse tcp:8000`, con lo que `ws://localhost:8000/ws` funciona igual.
+
+## Gestos (Glass EE2 → teclado en el emulador)
+
+| Gesto en el touchpad | Tecla | Acción |
+|---|---|---|
+| Tap | Espacio / Enter | Empezar a escuchar / enviar pregunta |
+| Deslizar hacia abajo | Esc / Atrás | Cancelar / volver |
+| Deslizar adelante / atrás | → / ← | Respuesta siguiente / anterior |

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Negro puro: en el prisma de la Glass se ve transparente. -->
+    <style name="Theme.YGlasses" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:textColor">@android:color/white</item>
+    </style>
+</resources>
