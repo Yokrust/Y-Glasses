@@ -67,6 +67,7 @@ object ProtocolCodec {
         ClientMessage.ListenEnd -> bare("listen_end")
         ClientMessage.Cancel -> bare("cancel")
         ClientMessage.Ping -> bare("ping")
+        ClientMessage.Reset -> bare("reset")
         is ClientMessage.TelemetryAck -> json.encodeToString(IdWire.serializer(), IdWire("telemetry_ack", message.id))
     }
 
@@ -93,6 +94,7 @@ object ProtocolCodec {
             "ask" -> ClientMessage.Ask(json.decodeFromJsonElement<AskWire>(obj).text)
             "cancel" -> ClientMessage.Cancel
             "ping" -> ClientMessage.Ping
+            "reset" -> ClientMessage.Reset
             "telemetry_ack" -> ClientMessage.TelemetryAck(json.decodeFromJsonElement<IdWire>(obj).id)
             else -> null
         }

@@ -3,10 +3,13 @@ package dev.yglasses.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -22,6 +25,10 @@ import dev.yglasses.app.gesture.GlassGestureDetector
 import dev.yglasses.app.gesture.HudAction
 import dev.yglasses.app.gesture.HudInput
 import dev.yglasses.app.hud.HudRenderer
+import dev.yglasses.app.measure.HudMetrics
+import dev.yglasses.app.measure.MeasureExtras
+import dev.yglasses.app.measure.MeasureSettings
+import dev.yglasses.app.measure.YgLog
 import dev.yglasses.app.telemetry.TelemetryInput
 import dev.yglasses.app.telemetry.TelemetryOverlayView
 import dev.yglasses.app.telemetry.TelemetryPanelView
@@ -52,6 +59,11 @@ import kotlinx.coroutines.launch
  *   `adb shell "am start -n dev.yglasses/.MainActivity --es teleprompter_partial 'afloja la tapa'"`
  * - Telemetría: mantener pulsado el touchpad (o tecla M) abre / cierra el panel; las alertas se
  *   superponen a todo (también al teleprompter) y un tap las reconoce ([HudViewModel.telemetry]).
+ * - Extras para medir en hardware ([MeasureExtras]): umbrales del detector (`ep_*`), `camera_mode`,
+ *   `reset` y, solo en debug, `dump_audio`, `dump_frame` y `ask_audio`. Se aplican antes que `ask`,
+ *   así que `--ez reset true --es ask '…'` pregunta sin historial. Ver `glass/README.md`.
+ * - Registra los gestos (reconocidos y descartados) y las teclas con el tag `YG.Gesture`.
+ * - Mide lo que cabe en la respuesta del HUD ([HudMetrics]) para el `hello` al servidor.
  */
 class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener {
 
@@ -71,7 +83,8 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         renderer = HudRenderer(binding)
-        gestures = GlassGestureDetector(this, this)
+        gestures = GlassGestureDetector(this, this, trace = { Log.d(YgLog.GESTURE, it) })
+        binding.body.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> measureHud(v as TextView) }
         teleprompterView = TeleprompterView(this).also(binding.root::addView)
         // Por encima de todo: el panel tapa el modo actual y el aviso de alerta, también el panel.
         telemetryPanel = TelemetryPanelView(this).also(binding.root::addView)
@@ -85,6 +98,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
             applyServerExtra(intent)
             vm.announceServer()
             requestMissingPermissions()
+            applyMeasureExtras(intent)
             applyAskExtra(intent)
             applyScanExtras(intent)
             applyTeleprompterExtras(intent)
@@ -111,6 +125,7 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
         super.onNewIntent(intent)
         setIntent(intent)
         if (applyServerExtra(intent)) vm.announceServer()
+        applyMeasureExtras(intent)
         applyAskExtra(intent)
         applyScanExtras(intent)
         applyTeleprompterExtras(intent)
@@ -156,6 +171,11 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
      * actividad por su cuenta) y se ignoran las repeticiones de tecla mantenida.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val action = if (TelemetryInput.isPanelKey(event.keyCode)) "panel de telemetría"
+            else HudInput.fromKeyCode(event.keyCode)?.name ?: "sin acción"
+            Log.d(YgLog.GESTURE, "tecla ${KeyEvent.keyCodeToString(event.keyCode)} → $action")
+        }
         if (TelemetryInput.isPanelKey(event.keyCode)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.toggleTelemetryPanel()
             return true
@@ -179,6 +199,30 @@ class MainActivity : AppCompatActivity(), GlassGestureDetector.OnGestureListener
     private fun applyServerExtra(intent: Intent?): Boolean {
         val url = intent?.getStringExtra(ServerSettings.EXTRA_SERVER_URL) ?: return false
         return vm.setServerUrl(url)
+    }
+
+    /** Extras de medida (ver [MeasureExtras]). Se quitan del intent para que no se repitan. */
+    private fun applyMeasureExtras(intent: Intent?) {
+        val extras = intent?.extras ?: return
+        if (MeasureExtras.KEYS.none(extras::containsKey)) return
+        @Suppress("DEPRECATION") // Bundle.get: el extra puede venir como --es, --ei, --ef o --ez
+        val request = MeasureExtras.parse(
+            get = { key -> extras.get(key) },
+            current = MeasureSettings.get(this).endpointer,
+            debug = BuildConfig.DEBUG,
+        )
+        MeasureExtras.KEYS.forEach(intent::removeExtra)
+        vm.applyMeasure(request)
+    }
+
+    /** Lo que cabe en la respuesta con la letra de las respuestas (C14, `hello`). */
+    private fun measureHud(body: TextView) {
+        val size = HudMetrics.measure(
+            body,
+            maxTextPx = resources.getDimension(R.dimen.hud_text_answer),
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL),
+        )
+        HudMetrics.update(size)
     }
 
     private fun applyAskExtra(intent: Intent?) {

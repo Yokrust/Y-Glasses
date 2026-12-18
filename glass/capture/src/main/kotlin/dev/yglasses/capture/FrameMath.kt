@@ -87,6 +87,84 @@ internal object FrameMath {
         return Crop(left, top, minOf(w, width), minOf(h, height))
     }
 
+    /**
+     * Grados que hay que girar en sentido horario la imagen del sensor para que la foto salga
+     * derecha respecto a lo que ve el usuario (C5 del plan de pruebas en hardware).
+     *
+     * Es la fórmula de `JPEG_ORIENTATION` de la documentación de Camera2, con la orientación del
+     * dispositivo sacada de la rotación de la pantalla:
+     * - Cámara trasera: `(sensor − pantalla + 360) % 360`.
+     * - Cámara delantera (espejo): `(sensor + pantalla) % 360`.
+     *
+     * Ejemplos: Glass EE2 (pantalla 0°, horizontal natural) → el giro del sensor; teléfono con la
+     * actividad fija en horizontal (sensor 90°, pantalla 90°) → 0°; emulador `glass_ee2` (sensor
+     * 90°, pantalla 0°) → 90°, como antes.
+     *
+     * [deviceOrientation] (de `OrientationEventListener`, ya redondeada con [snapOrientation])
+     * solo se usa si está en el **mismo eje** que la que implica la pantalla, es decir, si el
+     * dispositivo está girado 180° respecto a la pantalla (un teléfono en horizontal "al revés"
+     * con la actividad fija en `landscape`). Si está en el otro eje (teléfono en vertical con la
+     * actividad horizontal, o cabeza muy inclinada con la Glass) se ignora: la foto se recorta a
+     * 16:9 horizontal y debe coincidir con lo que muestra la pantalla.
+     *
+     * @param sensorOrientation `SENSOR_ORIENTATION` (0, 90, 180 o 270).
+     * @param displayRotation rotación de la pantalla en grados (`Display.getRotation()` × 90).
+     * @param deviceOrientation orientación física del dispositivo en grados, o null si no se sabe.
+     */
+    fun frameRotation(
+        sensorOrientation: Int,
+        displayRotation: Int,
+        frontFacing: Boolean = false,
+        deviceOrientation: Int? = null,
+    ): Int {
+        val sensor = normalizeRotation(sensorOrientation)
+        // Girar el dispositivo X° en horario hace que la pantalla gire su contenido X° en antihorario.
+        val fromDisplay = (360 - normalizeRotation(displayRotation)) % 360
+        val device = deviceOrientation?.let(::normalizeRotation)
+            ?.takeIf { (it - fromDisplay + 360) % 180 == 0 }
+            ?: fromDisplay
+        val signed = if (frontFacing) -device else device
+        return ((sensor + signed) % 360 + 360) % 360
+    }
+
+    /**
+     * Redondea un ángulo de `OrientationEventListener` (0–359, o −1 si está plano) al múltiplo de
+     * 90 más cercano. Con [previous] aplica histéresis: no cambia hasta pasar [hysteresis] grados
+     * más allá de la bisectriz, para que la foto no alterne de giro cerca de los 45°.
+     */
+    fun snapOrientation(degrees: Int, previous: Int? = null, hysteresis: Int = 15): Int? {
+        if (degrees < 0) return previous
+        val d = degrees % 360
+        if (previous != null) {
+            val diff = minOf((d - previous + 360) % 360, (previous - d + 360) % 360)
+            if (diff <= 45 + hysteresis) return previous
+        }
+        return ((d + 45) / 90 * 90) % 360
+    }
+
+    /**
+     * Luminancia media (0–255) del plano Y de una imagen NV21 de [width]×[height], muestreando un
+     * píxel de cada [step] en cada eje (por defecto 1 de cada 64): sirve para ver en el log si la
+     * autoexposición ya ha convergido, sin coste apreciable.
+     */
+    fun meanLuma(nv21: ByteArray, width: Int, height: Int, step: Int = 8): Int {
+        require(width > 0 && height > 0 && step > 0 && nv21.size >= width * height) { "NV21 inválido ${width}x$height" }
+        var sum = 0L
+        var n = 0
+        var y = step / 2
+        while (y < height) {
+            var x = step / 2
+            val row = y * width
+            while (x < width) {
+                sum += nv21[row + x].toInt() and 0xFF
+                n++
+                x += step
+            }
+            y += step
+        }
+        return if (n == 0) 0 else ((sum + n / 2) / n).toInt()
+    }
+
     /** Normaliza una rotación cualquiera a 0, 90, 180 o 270. */
     fun normalizeRotation(degrees: Int): Int {
         val r = ((degrees % 360) + 360) % 360

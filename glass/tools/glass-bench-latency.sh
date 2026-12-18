@@ -136,7 +136,7 @@ else
     nota "Sin -u: se usa la server_url que ya tenga la app (si no está conectada, la pregunta espera)."
 fi
 
-"${ADB[@]}" logcat -v time -T 1 '*:I' 'YG.CameraFrameSource:D' 'HudViewModel:D' >"$LOGCAT" 2>/dev/null &
+"${ADB[@]}" logcat -v time -T 1 '*:I' 'YG.CameraFrameSource:D' 'YG.Scan:D' >"$LOGCAT" 2>/dev/null &
 PID_LOGCAT=$!
 
 # ---- 2. preguntas ------------------------------------------------------------------------------

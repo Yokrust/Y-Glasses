@@ -12,6 +12,7 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.display.DisplayManager
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -19,6 +20,8 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import android.util.Range
+import android.view.Display
+import android.view.OrientationEventListener
 import android.view.Surface
 import dev.yglasses.core.FrameSource
 import kotlinx.coroutines.CancellationException
@@ -48,8 +51,14 @@ import kotlin.coroutines.resumeWithException
  * Funcionamiento: [open] mantiene una petición repetida hacia un `ImageReader` YUV_420_888 de
  * baja resolución (el tamaño más pequeño que cubra 640×360 tras girar, ver
  * [FrameMath.chooseSize]) y se queda siempre con el último frame. [capture] no abre ninguna
- * captura nueva: gira ese frame según `SENSOR_ORIENTATION`, recorta el centro a 16:9, lo escala
- * a 640×360 y lo comprime a JPEG con calidad [jpegQuality].
+ * captura nueva: gira ese frame según `SENSOR_ORIENTATION` y la rotación de la pantalla (ver
+ * [FrameMath.frameRotation]: en un teléfono con la actividad fija en horizontal la foto sale
+ * derecha), recorta el centro a 16:9, lo escala a 640×360 y lo comprime a JPEG con calidad
+ * [jpegQuality].
+ *
+ * Log (tag `YG.CameraFrameSource`): tamaño y giro elegidos al abrir, ms de apertura y hasta el
+ * primer frame, y en cada [capture] los ms de conversión y JPEG, la luminancia media (para ver la
+ * autoexposición), los fps reales desde la apertura y el giro aplicado.
  *
  * Robustez: [open] y [close] se pueden llamar varias veces (si ya está abierta / cerrada no hace
  * nada) y se puede volver a abrir tras cerrar. Los errores de cámara (no hay cámara, la usa otra
@@ -91,9 +100,21 @@ class CameraFrameSource(
     private var latestAtMs = 0L
 
     /** Recursos de una apertura. Se liberan juntos. */
-    private class Opened(val thread: HandlerThread, val handler: Handler, val reader: ImageReader, val rotation: Int) {
+    private class Opened(
+        val thread: HandlerThread,
+        val handler: Handler,
+        val reader: ImageReader,
+        val sensorOrientation: Int,
+        val frontFacing: Boolean,
+        val openedAtMs: Long,
+    ) {
         @Volatile var device: CameraDevice? = null
         @Volatile var session: CameraCaptureSession? = null
+        /** Frames recibidos y hora del primero (para los fps reales). Solo en el hilo de [handler]. */
+        @Volatile var frames = 0
+        @Volatile var firstFrameAtMs = 0L
+        /** Último giro aplicado, para registrarlo solo cuando cambia. */
+        @Volatile var lastRotation = -1
 
         /** Mientras open() espera callbacks en [thread], el hilo no se puede parar. */
         @Volatile var opening = true
@@ -106,6 +127,16 @@ class CameraFrameSource(
             if (!opening) thread.quitSafely() // si no, lo para open() al terminar
         }
     }
+
+    /** Orientación física del dispositivo (redondeada a 90°), o null si no se sabe o está plano. */
+    @Volatile private var deviceOrientation: Int? = null
+    private val orientationListener: OrientationEventListener? = runCatching {
+        object : OrientationEventListener(appContext) {
+            override fun onOrientationChanged(orientation: Int) {
+                deviceOrientation = FrameMath.snapOrientation(orientation, deviceOrientation)
+            }
+        }
+    }.getOrNull()
 
     /** true si la cámara está abierta y entregando (o a punto de entregar) frames. */
     val isOpen: Boolean get() = synchronized(lock) { current?.session != null }
@@ -127,6 +158,8 @@ class CameraFrameSource(
         val t0 = SystemClock.elapsedRealtime()
         val cameraId: String
         val chars: CameraCharacteristics
+        val sensorOrientation: Int
+        val frontFacing: Boolean
         val rotation: Int
         val size: Dim
         try {
@@ -135,7 +168,10 @@ class CameraFrameSource(
                 return
             }
             chars = manager.getCameraCharacteristics(cameraId)
-            rotation = FrameMath.normalizeRotation(chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0)
+            sensorOrientation = FrameMath.normalizeRotation(chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0)
+            frontFacing = chars.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT
+            orientationListener?.takeIf { it.canDetectOrientation() }?.enable()
+            rotation = currentRotation(sensorOrientation, frontFacing)
             val sizes = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(ImageFormat.YUV_420_888)
                 ?.map { Dim(it.width, it.height) }
@@ -144,7 +180,11 @@ class CameraFrameSource(
                 Log.e(TAG, "la cámara $cameraId no ofrece YUV_420_888")
                 return
             }
-            Log.i(TAG, "cámara $cameraId: orientación $rotation°, tamaño elegido $size de $sizes")
+            Log.i(
+                TAG,
+                "cámara $cameraId: sensor $sensorOrientation°, pantalla ${displayRotation()}°, " +
+                    "dispositivo ${deviceOrientation?.let { "$it°" } ?: "?"} → giro $rotation°, tamaño elegido $size de $sizes",
+            )
         } catch (e: Exception) {
             Log.e(TAG, "no se pudo consultar la cámara: ${e.message}", e)
             return
@@ -153,7 +193,7 @@ class CameraFrameSource(
         val thread = HandlerThread("yglasses-camera").apply { start() }
         val handler = Handler(thread.looper)
         val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, MAX_IMAGES)
-        val o = Opened(thread, handler, reader, rotation)
+        val o = Opened(thread, handler, reader, sensorOrientation, frontFacing, t0)
         reader.setOnImageAvailableListener({ onImage(o, it) }, handler)
         synchronized(lock) { current = o }
         try {
@@ -215,16 +255,27 @@ class CameraFrameSource(
                     }
                     val age = SystemClock.elapsedRealtime() - latestAtMs
                     if (age > STALE_FRAME_MS) Log.w(TAG, "el último frame tiene $age ms: ¿se ha parado la cámara?")
-                    toNv21(image, o.rotation)
+                    val rotation = currentRotation(o.sensorOrientation, o.frontFacing)
+                    if (rotation != o.lastRotation) {
+                        if (o.lastRotation >= 0) Log.i(TAG, "giro de la foto: ${o.lastRotation}° → $rotation°")
+                        o.lastRotation = rotation
+                    }
+                    toNv21(image, rotation)
                 }
                 val t1 = SystemClock.elapsedRealtime()
+                val luma = FrameMath.meanLuma(nv21, output.width, output.height)
                 val jpeg = ByteArrayOutputStream(64 * 1024).use { out ->
                     val ok = YuvImage(nv21, ImageFormat.NV21, output.width, output.height, null)
                         .compressToJpeg(Rect(0, 0, output.width, output.height), jpegQuality, out)
                     if (!ok) throw IOException("compressToJpeg falló")
                     out.toByteArray()
                 }
-                Log.d(TAG, "capture(): ${jpeg.size} B, conversión ${t1 - t0} ms + JPEG ${SystemClock.elapsedRealtime() - t1} ms")
+                // Formato leído por tools/glass-bench-latency.sh: no cambiar el principio de la línea.
+                Log.d(
+                    TAG,
+                    "capture(): ${jpeg.size} B, conversión ${t1 - t0} ms + JPEG ${SystemClock.elapsedRealtime() - t1} ms" +
+                        " · luma $luma · ${fps(o)} fps · giro ${o.lastRotation}°",
+                )
                 jpeg
             } catch (e: CancellationException) {
                 throw e
@@ -235,19 +286,28 @@ class CameraFrameSource(
         }
     }
 
-    /** Libera cámara, sesión, reader e hilo. Se puede llamar varias veces y desde cualquier hilo. */
+    /**
+     * Libera cámara, sesión, reader e hilo. Se puede llamar varias veces y desde cualquier hilo.
+     * No bloquea: deja de entregar frames al momento y lo lento (cerrar sesión y dispositivo,
+     * ~0,1–0,15 s en el emulador) se hace en el hilo de la cámara. Importa con la cámara bajo
+     * demanda (C17), que cierra tras cada pregunta justo cuando llega la respuesta.
+     */
     override fun close() {
         val o = synchronized(lock) { current } ?: return
-        invalidate(o)
-        Log.i(TAG, "cámara cerrada")
+        invalidate(o, inBackground = true)
+        orientationListener?.disable()
+        Log.i(TAG, "cámara cerrada (${o.frames} frames, ${fps(o)} fps)")
     }
 
     // --- interno ---
 
     private fun isCurrent(o: Opened) = synchronized(lock) { current === o }
 
-    /** Quita [o] si sigue siendo la apertura actual, cierra el último frame y libera todo. */
-    private fun invalidate(o: Opened) {
+    /**
+     * Quita [o] si sigue siendo la apertura actual, cierra el último frame y libera todo; con
+     * [inBackground], la liberación se hace en el hilo de la cámara (si sigue vivo).
+     */
+    private fun invalidate(o: Opened, inBackground: Boolean = false) {
         synchronized(lock) {
             if (current === o) {
                 current = null
@@ -256,7 +316,7 @@ class CameraFrameSource(
             }
         }
         o.firstFrame.complete(Unit) // que capture() no espere a un frame que no llegará
-        o.release()
+        if (!inBackground || !o.handler.post { o.release() }) o.release()
     }
 
     private fun onImage(o: Opened, reader: ImageReader) {
@@ -275,6 +335,10 @@ class CameraFrameSource(
             latest = image
             latestAtMs = SystemClock.elapsedRealtime()
         }
+        if (o.frames++ == 0) {
+            o.firstFrameAtMs = latestAtMs
+            Log.i(TAG, "primer frame a ${latestAtMs - o.openedAtMs} ms de open()")
+        }
         o.firstFrame.complete(Unit)
     }
 
@@ -282,6 +346,22 @@ class CameraFrameSource(
         val p = image.planes
         fun plane(i: Int) = PlaneData(p[i].buffer, p[i].rowStride, p[i].pixelStride)
         return FrameMath.yuvToNv21(plane(0), plane(1), plane(2), image.width, image.height, rotation, output)
+    }
+
+    /** Rotación actual de la pantalla en grados (0, 90, 180 o 270). */
+    private fun displayRotation(): Int = runCatching {
+        val dm = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        (dm.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0) * 90
+    }.getOrDefault(0)
+
+    private fun currentRotation(sensorOrientation: Int, frontFacing: Boolean): Int =
+        FrameMath.frameRotation(sensorOrientation, displayRotation(), frontFacing, deviceOrientation)
+
+    /** fps reales desde el primer frame, con un decimal (0 si aún no hay dos frames). */
+    private fun fps(o: Opened): String {
+        val ms = SystemClock.elapsedRealtime() - o.firstFrameAtMs
+        val f = if (o.frames < 2 || ms <= 0) 0.0 else (o.frames - 1) * 1000.0 / ms
+        return "%.1f".format(java.util.Locale.ROOT, f)
     }
 
     private fun findBackCamera(): String? {

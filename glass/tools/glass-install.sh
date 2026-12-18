@@ -224,10 +224,10 @@ nota "Prueba sin micro: adb -s $SERIAL shell \"am start -n $ACTIVIDAD --es ask '
 
 # ---- 6. Logcat ---------------------------------------------------------------------------------
 if [[ "$LOGCAT" -eq 1 ]]; then
-    titulo "Logcat (tags YG.*, OkHttpGlassLink, AndroidSpeaker y crashes de AndroidRuntime) · Ctrl+C para salir"
+    titulo "Logcat (tags YG.* y crashes de AndroidRuntime) · Ctrl+C para salir"
     sleep 1
     # logcat no admite comodines en los tags: se filtra aquí. -T 300: las últimas líneas y luego en vivo.
     "${ADB[@]}" logcat -v time -T 300 \
-        | grep --line-buffered -E '^[0-9-]+ [0-9:.]+ ([VDIWEF]/(YG\.[A-Za-z0-9_.]+|OkHttpGlassLink|AndroidSpeaker)|E/AndroidRuntime) *\(' \
+        | grep --line-buffered -E '^[0-9-]+ [0-9:.]+ ([VDIWEF]/YG\.[A-Za-z0-9_.]+|E/AndroidRuntime) *\(' \
         || true
 fi

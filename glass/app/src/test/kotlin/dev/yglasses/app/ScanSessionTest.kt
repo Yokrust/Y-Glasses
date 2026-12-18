@@ -51,6 +51,9 @@ class ScanSessionTest {
         assertEquals(3, hard.size) // no sigue pidiendo fotos
         assertEquals(listOf(false, false, true), hard) // la tercera, a fondo
         assertTrue(s.active)
+        // C13: lo que nota el usuario, desde que entra en el modo escaneo hasta la lectura.
+        assertEquals(3, found.frames)
+        assertEquals(600L, found.elapsedMs) // fotos en 0, 300 y 600 ms
     }
 
     @Test fun `una foto cada 300 ms`() = runTest {

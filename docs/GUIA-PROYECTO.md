@@ -110,8 +110,8 @@ local hace la inferencia. Módulos que pide el plan y su estado:
 
 ### 3.2 Números
 
-- **Tests:** servidor **114**; app **223** (`:core` 44, `:client` 44, `:capture` 20, `:scanner` 22,
-  `:app` 93). Un test se omite a propósito: `RealServerIT`, que solo corre con `YGLASS_IT_URL`.
+- **Tests:** servidor **114**; app **259** (`:core` 57, `:client` 45, `:capture` 28, `:scanner` 22,
+  `:app` 107). Un test se omite a propósito: `RealServerIT`, que solo corre con `YGLASS_IT_URL`.
 - **CI:** `server`, `android` y `server-docker` en verde en GitHub Actions. `release` aún no se ha
   ejecutado nunca: solo corre al crear una etiqueta `v*`.
 - **APK:** debug ~5,7 MB; release (R8) ~1,1 MB.
@@ -487,7 +487,7 @@ Para un teléfono basta con activar la depuración USB y usar `glass-install.sh`
 | Qué | Comando | Resultado actual |
 |---|---|---|
 | Servidor | `cd server && uv run pytest` | 114 ✅ |
-| App (JVM) + APKs | `cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease` | 223 ✅ (1 omitido a propósito) |
+| App (JVM) + APKs | `cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease` | 259 ✅ (1 omitido a propósito) |
 | Cámara y micro en emulador | `./gradlew :capture:connectedDebugAndroidTest` | 5 ✅ (al integrar `:capture`) |
 | Scripts | `bash -n`, `shellcheck`, `actionlint` | ✅ |
 
@@ -600,16 +600,16 @@ adb) y con la bisagra y el tornillo Torx T4.
 
 ### 14.3 Mejoras de código sugeridas (para medir en hardware)
 
-Del plan de pruebas (sección 5, C1–C17). Las más útiles:
+Del plan de pruebas (sección 5, C1–C17). **En la app están hechos C1–C5 y C9–C17** (rama
+`claude/instrumentacion-app-fcf550`): log por pregunta en `YG.Assistant` (latencia del HUD,
+primer `answer_delta`, foto, audio y resumen del detector), umbrales del detector con extras `ep_*`,
+volcados de WAV y JPEG en debug, foto derecha en teléfonos (C5), `hello` con lo que cabe en el HUD,
+tags unificados en `YG.*`, `reset` y `ask_audio` por adb y `camera_mode=on_demand`. Cómo usarlo:
+[`glass/README.md`, "Medir en hardware"](../glass/README.md#medir-en-hardware).
 
-- **C1:** registrar en log la latencia que pinta el HUD y el tiempo hasta el primer `answer_delta` (`AssistantController`).
-- **C2:** registrar por qué decide el `SpeechEndpointer` y permitir cambiar umbrales sin recompilar.
-- **C3/C4:** extras de debug para volcar el audio (WAV) y la foto enviada.
-- **C5:** en un teléfono con la actividad fija en horizontal, la foto puede salir girada 90°.
+Queda:
+
 - **C6–C8:** logs del servidor más completos (foto usada, transcripciones vacías, nivel de log configurable).
-- **C14:** la app nunca envía `hello`; si hay que subir la letra del HUD, el servidor debe saber cuántos caracteres caben.
-- **C15:** unificar todos los tags de log en `YG.*`.
-- **C17:** opción de abrir la cámara solo al preguntar (probablemente el mayor consumo).
 
 ### 14.4 Funcionalidades pendientes del plan original
 

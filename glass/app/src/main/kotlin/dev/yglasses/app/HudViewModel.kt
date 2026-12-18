@@ -15,6 +15,10 @@ import dev.yglasses.app.hud.ScanScreen
 import dev.yglasses.app.inventory.InventoryClient
 import dev.yglasses.app.inventory.InventoryController
 import dev.yglasses.app.inventory.InventoryScreen
+import dev.yglasses.app.measure.MeasureExtras
+import dev.yglasses.app.measure.MeasureSettings
+import dev.yglasses.app.measure.Wav
+import dev.yglasses.app.measure.YgLog
 import dev.yglasses.app.scan.Decoded
 import dev.yglasses.app.scan.JpegLuminance
 import dev.yglasses.app.scan.ScanSession
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Estado de la pantalla que sobrevive a la recreación de la actividad: el asistente, el TTS,
@@ -59,6 +64,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     enum class Effect { NONE, REQUEST_MIC_PERMISSION, EXIT }
 
     private val settings = ServerSettings(app)
+    private val measure = MeasureSettings.get(app)
     private val speaker = AndroidSpeaker(app)
 
     private val assistantFlow = MutableStateFlow(AppGraph.createAssistant(app, settings.serverUrl, speaker))
@@ -72,6 +78,9 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     private var noticeJob: Job? = null
     private var lastIdleDownAt = 0L
     private var pendingAsk: String? = null
+    /** Extras de medida que necesitan conexión y llegaron antes de conectar (`reset`, `ask_audio`). */
+    private var pendingReset = false
+    private var pendingAudio: ByteArray? = null
 
     /** Modo teleprompter (deslizar hacia arriba, tecla T o extra `teleprompter`). */
     val teleprompter = TeleprompterMode.real(app, viewModelScope)
@@ -93,7 +102,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     /** Ficha del inventario para los códigos de producto (EAN/UPC o texto corto). */
     private val inventory = InventoryController(
         scope = viewModelScope,
-        api = InventoryClient({ settings.serverUrl }),
+        api = InventoryClient({ settings.serverUrl }, log = { Log.i(YgLog.INVENTORY, it) }),
         speak = { speaker.speak(it) },
         notice = { text, warn -> showNotice(text, if (warn) Notice.Kind.WARN else Notice.Kind.INFO, 3_500) },
     )
@@ -127,7 +136,11 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 if (s.phase != lastPhase && s.phase in LIVE_INTERRUPTS) cursor.value = null
                 lastPhase = s.phase
                 // Pregunta llegada antes de conectar (extra `ask` al arrancar): se lanza al estar listo.
-                if (s.phase == Phase.IDLE) pendingAsk?.let { pendingAsk = null; assistant.ask(it) }
+                if (s.phase == Phase.IDLE) {
+                    if (pendingReset) { pendingReset = false; resetMemory() }
+                    pendingAsk?.let { pendingAsk = null; assistant.ask(it) }
+                    pendingAudio?.let { pendingAudio = null; listenTo(it) }
+                }
             }
         }
         viewModelScope.launch {
@@ -135,7 +148,12 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
                 when (st) {
                     is ScanState.Found -> {
                         val r = st.decoded.result
-                        Log.i(TAG, "código ${r.format.label} (${st.decoded.totalMs} ms): ${r.content.kind}")
+                        // C13: lo que nota el usuario es el tiempo desde que entra en el modo escaneo.
+                        Log.i(
+                            TAG,
+                            "código ${r.format.label} (${st.decoded.totalMs} ms) a ${st.elapsedMs} ms de entrar " +
+                                "en el escaneo, ${st.frames} fotos: ${r.content.kind}",
+                        )
                         // Código de producto → ficha del inventario (que habla al encontrarla).
                         val code = InventoryController.codeFor(r.content)
                         if (code != null) inventory.open(code) else speaker.speak(ScanScreen.speech(r.content))
@@ -237,6 +255,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     fun startScan(testPayload: String? = null, testFormat: ScanFormat = ScanFormat.QR_CODE) {
         cursor.value = null
         pendingAsk = null
+        Log.i(TAG, "modo escaneo${if (testPayload != null) " (código de prueba)" else ""}")
         assistant.cancel()
         testFrames = testPayload?.let {
             TestPatternFrames(it, testFormat, camera = ::cameraFrame, clock = SystemClock::elapsedRealtime)
@@ -285,7 +304,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         val t1 = SystemClock.elapsedRealtime()
         val r = codeScanner.decode(gray.pixels, gray.width, gray.height, tryHarder)
         val t2 = SystemClock.elapsedRealtime()
-        Log.d(TAG, "escaneo ${gray.width}x${gray.height}${if (tryHarder) " a fondo" else ""}: JPEG→luminancia ${t1 - t0} ms + ZXing ${t2 - t1} ms → ${r?.format?.label ?: "nada"}")
+        Log.d(TAG, "foto ${gray.width}x${gray.height}${if (tryHarder) " a fondo" else ""}: JPEG→luminancia ${t1 - t0} ms + ZXing ${t2 - t1} ms → ${r?.format?.label ?: "nada"}")
         r?.let { Decoded(it, t2 - t0) }
     }
 
@@ -307,13 +326,85 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
         val clean = url.trim()
         if (clean != settings.serverUrl) {
             settings.serverUrl = clean
-            val old = assistant
-            cursor.value = null
-            assistantFlow.value = AppGraph.createAssistant(getApplication(), clean, speaker)
-            (old as? AutoCloseable)?.close()
+            recreateAssistant()
             telemetry.start(clean)
         }
         return true
+    }
+
+    /** Sustituye el asistente por uno nuevo con la URL y los ajustes actuales. */
+    private fun recreateAssistant() {
+        val old = assistant
+        cursor.value = null
+        assistantFlow.value = AppGraph.createAssistant(getApplication(), settings.serverUrl, speaker)
+        (old as? AutoCloseable)?.close()
+    }
+
+    // ── Medir en hardware (extras de adb, ver MeasureExtras) ──────────────────
+
+    /** Aplica los extras de medida de un intent: ajustes guardados, `reset` y `ask_audio`. */
+    fun applyMeasure(request: MeasureExtras.Request) {
+        if (request.isEmpty) return
+        request.warnings.forEach { Log.w(YgLog.MEASURE, it) }
+        request.endpointer?.let { measure.endpointer = it }
+        request.dumpAudio?.let { measure.dumpAudio = it }
+        request.dumpFrame?.let { measure.dumpFrame = it }
+        val cameraChanged = request.cameraOnDemand != null && request.cameraOnDemand != measure.cameraOnDemand
+        request.cameraOnDemand?.let { measure.cameraOnDemand = it }
+        if (request.endpointer != null || request.dumpAudio != null || request.dumpFrame != null || request.cameraOnDemand != null) {
+            Log.i(YgLog.MEASURE, "ajustes: ${measure.describe()}")
+        }
+        if (cameraChanged && !teleprompter.active) recreateAssistant() // el modo de cámara es fijo por asistente
+        if (request.resetMemory) {
+            if (live.value.phase == Phase.OFFLINE) pendingReset = true else resetMemory()
+        }
+        request.askAudio?.let(::askAudio)
+    }
+
+    private fun resetMemory() {
+        val hooks = assistant as? MeasureHooks
+        if (hooks?.resetMemory() == true) showNotice("Memoria borrada") else Log.w(YgLog.MEASURE, "reset no enviado")
+    }
+
+    /**
+     * Solo debug (C16): pregunta con un WAV como si fuera el micro. [path] absoluto o relativo a
+     * `getExternalFilesDir(null)` (`/sdcard/Android/data/dev.yglasses/files/`).
+     */
+    private fun askAudio(path: String) {
+        val hooks = assistant as? MeasureHooks ?: return
+        val base = getApplication<Application>().getExternalFilesDir(null)
+        val file = File(path).let { if (it.isAbsolute || base == null) it else File(base, path) }
+        viewModelScope.launch {
+            val pcm = withContext(Dispatchers.IO) {
+                runCatching { Wav.decode(file.readBytes()) }
+                    .map { wav -> wav to Wav.toMono(wav, hooks.sampleRate) }
+                    .onFailure { Log.w(YgLog.DEBUG, "ask_audio: no se pudo leer $file: ${it.message}") }
+                    .getOrNull()
+            }
+            if (pcm == null) {
+                showNotice("No se pudo leer el WAV", Notice.Kind.WARN, 4_000)
+                return@launch
+            }
+            val (wav, mono) = pcm
+            Log.i(
+                YgLog.DEBUG,
+                "ask_audio: ${file.name}, ${wav.durationMs} ms (${wav.sampleRate} Hz, ${wav.channels} canales) → mono ${hooks.sampleRate} Hz",
+            )
+            if (live.value.phase == Phase.OFFLINE) pendingAudio = mono else listenTo(mono)
+        }
+    }
+
+    /** Empieza una escucha con [pcm] en lugar del micro (como un tap). */
+    private fun listenTo(pcm: ByteArray) {
+        val hooks = assistant as? MeasureHooks ?: return
+        if (scan.active) stopScan()
+        if (!hooks.injectAudio(pcm)) {
+            Log.w(YgLog.DEBUG, "ask_audio solo funciona en la build debug")
+            return
+        }
+        cursor.value = null
+        if (live.value.phase == Phase.LISTENING || live.value.phase == Phase.THINKING) assistant.cancel()
+        assistant.toggleListening()
     }
 
     /** La app vuelve a verse: reconecta y reabre la cámara. */
@@ -328,6 +419,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onBackground() {
         pendingAsk = null
+        pendingAudio = null
         // Sin cámara no hay nada que buscar; un código ya encontrado se queda en pantalla.
         if (scan.state.value is ScanState.Scanning) stopScan()
         teleprompter.onBackground()
@@ -364,7 +456,7 @@ class HudViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        const val TAG = "HudViewModel"
+        const val TAG = YgLog.SCAN
         const val EXIT_WINDOW_MS = 2_500L
         const val SCAN_TIMEOUT_MS = 20_000L
         val LIVE_INTERRUPTS = setOf(Phase.LISTENING, Phase.THINKING, Phase.ANSWER, Phase.ERROR)

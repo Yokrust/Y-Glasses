@@ -210,7 +210,7 @@ Convenciones: `$DIA`, `$IP` y `$YGLASS_TOKEN` son los de la [preparación](#1-pr
 Los comandos se lanzan desde `glass/`. Para seguir el log de la app durante una prueba:
 
 ```bash
-adb logcat -v time -s YG.CameraFrameSource:V YG.MicAudioSource:V OkHttpGlassLink:V AndroidSpeaker:V HudViewModel:V Teleprompter:V AndroidRuntime:E
+adb logcat -v time | grep --line-buffered -E ' ([VDIWEF]/YG\.|E/AndroidRuntime)'   # todos los tags de la app son YG.*
 ```
 
 ### T01 · Instalación y diagnóstico
@@ -319,8 +319,8 @@ tail -f "$DIA/servidor.log" | grep --line-buffered -E 'conectado|desconectado'
 6. Parar el servidor (Ctrl+C) 20 s y arrancarlo otra vez.
 
 **Medir.** Tiempo desde que el dispositivo tiene IP en la red nueva hasta la reconexión. Lo dan la
-hora del log del servidor y el cronómetro, y en logcat `OkHttpGlassLink`: "Conexión perdida …;
-reintento N en M ms".
+hora del log del servidor y el cronómetro, y en logcat `YG.Link`: "Conexión perdida …;
+reintento N en M ms" y "Conectado a … en N ms (intento k)".
 
 **Aceptación.**
 
@@ -569,7 +569,7 @@ sabe si la EE2 trae un motor, ni si habla español.
 ```bash
 adb shell settings get secure tts_default_synth
 adb shell pm list packages | grep -iE 'tts|speech|svox|pico|espeak'
-adb logcat -d -s AndroidSpeaker      # "TTS en es_ES", "TTS sin español…" o "Motor de TTS no disponible"
+adb logcat -d -s YG.Speaker          # "TTS en es_ES", "TTS sin español…" o "Motor de TTS no disponible"
 ```
 
 Haz 3 preguntas y escucha: ¿habla, en español y se entiende? Cronometra cuánto pasa desde que la
@@ -597,8 +597,9 @@ respuesta sale en el HUD hasta que empieza la voz. Repite con 65 dB(A) de ruido.
 real: enfoque, distancia y resolución de 640×360 para un EAN pequeño. `ScanSession` analiza una
 foto cada 300 ms, a fondo una de cada tres, y se rinde a los 20 s.
 
-**Preparación.** La hoja de códigos y el QR en la pantalla del Mac. En logcat, `HudViewModel`:
-"código EAN-13 (N ms): …" y, en debug, "escaneo WxH: JPEG→luminancia … ZXing …".
+**Preparación.** La hoja de códigos y el QR en la pantalla del Mac. En logcat, `YG.Scan`:
+"código EAN-13 (N ms) a M ms de entrar en el escaneo, K fotos: …" y, en nivel D, "foto WxH:
+JPEG→luminancia … ZXing …".
 
 **Pasos.** Para cada código, 5 intentos: tap con dos dedos, apuntar y cronometrar hasta que sale
 la ficha. Mide también la distancia útil (más cerca y más lejos que lee).
@@ -677,7 +678,7 @@ con `say` y con parciales simulados.
 
 ```bash
 adb shell am start -n dev.yglasses/.MainActivity --es teleprompter cambio-filtro-hidraulico
-adb logcat -v time -s Teleprompter:V      # "parcial «…» → posición/total (tipo, puntuación)"
+adb logcat -v time -s YG.Teleprompter:V   # "parcial «…» → posición/total (tipo, puntuación)"
 ```
 
 **Pasos.**
@@ -720,7 +721,7 @@ adb logcat -v time -s Teleprompter:V      # "parcial «…» → posición/total
 teleprompter, igual). Si no lo hace, gasta batería, calienta e impide que otras apps usen la
 cámara.
 
-**Pasos.** Con logcat de `YG.CameraFrameSource`, `YG.MicAudioSource` y `OkHttpGlassLink` y el log
+**Pasos.** Con logcat de `YG.CameraFrameSource`, `YG.MicAudioSource` y `YG.Link` y el log
 del servidor a la vista:
 
 1. App en IDLE: sal con `adb shell input keyevent KEYCODE_HOME` (en la Glass, también con el gesto
@@ -906,20 +907,20 @@ Están ordenados por cuánto ayudan. La sesión de telemetría MQTT toca `glass/
 
 | # | Archivo | Qué falta | Propuesta |
 |---|---|---|---|
-| C1 | `glass/core/src/main/kotlin/dev/yglasses/core/AssistantController.kt` | **Ningún log.** La latencia que pinta el HUD (`latencyMs`) no se registra. Tampoco se mide en el dispositivo el tiempo hasta el primer `answer_delta`, que es cuando el usuario ve algo. Nada marca cuándo empezó la escucha ni cuándo decidió el detector. | Inyectar `log: (String) -> Unit`, como hace `TeleprompterController`, y registrar por pregunta (tag `YG.Assistant`): `listen_start`, decisión del detector con ms, ms de audio enviado, bytes de la foto y ms de captura, `listen_end`, primer `answer_delta` (ms), `answer` (ms) y errores. Con eso, `glass-bench-latency.sh` podría leerlo todo del logcat. |
-| C2 | `glass/core/.../SpeechEndpointer.kt` y `glass/app/.../AppGraph.kt` | No se puede ver por qué decide el detector, y cambiar un umbral obliga a recompilar. | (a) Resumen por pregunta: ruido estimado (dBFS), pico, ms de inicio de voz, ms de silencio al decidir y decisión. (b) En debug, extras `ep_speech_db`, `ep_silence_db`, `ep_silence_ms`, `ep_min_speech_ms` y `ep_no_speech_ms` guardados en preferencias y usados por la fábrica `endpointer` de `AppGraph`. Así T06 se ajusta sin compilar. |
-| C3 | `AssistantController.kt` (flujo de audio) o `glass/capture/.../MicAudioSource.kt` | No hay forma de obtener el audio real del micro. | Extra de debug `dump_audio=true`: guarda el PCM de la última pregunta como WAV en `getExternalFilesDir()`. Sirve para escuchar el micro con NS/AGC, pasarlo por `server/tools/bench_stt.py` y ajustar `SpeechEndpointer` sin conexión con audio real de la Glass. |
-| C4 | `AssistantController.sendFreshFrame` o `glass/capture/.../CameraFrameSource.kt` | No se puede ver la foto que se envía (orientación, nitidez, exposición): T07 depende de preguntárselo al modelo. | Extra de debug `dump_frame=true`, que guarda el último JPEG en `getExternalFilesDir()` (`adb pull`). En el servidor, la alternativa es `YGLASS_SAVE_FRAMES=<dir>` en `session.py`. |
-| C5 | `glass/capture/.../CameraFrameSource.kt` (~l. 138) | Gira solo según `SENSOR_ORIENTATION`. En un teléfono con la actividad fija en horizontal, la foto sale girada 90° (afecta a la Fase A, no a la Glass). En el emulador elige YUV 1280×720 porque, girado, 640×480 no cubre 640×360, y eso encarece la conversión (15–48 ms en el emulador). | Restar la rotación de la pantalla: `(sensor − rotaciónPantalla + 360) % 360` para la cámara trasera. Registrar también los ms hasta el primer fotograma tras `open()`, la luminancia media de cada `capture()` (para ver la AE) y los fps reales. |
+| C1 | `glass/core/src/main/kotlin/dev/yglasses/core/AssistantController.kt` | **Ningún log.** La latencia que pinta el HUD (`latencyMs`) no se registra. Tampoco se mide en el dispositivo el tiempo hasta el primer `answer_delta`, que es cuando el usuario ve algo. Nada marca cuándo empezó la escucha ni cuándo decidió el detector. | Inyectar `log: (String) -> Unit`, como hace `TeleprompterController`, y registrar por pregunta (tag `YG.Assistant`): `listen_start`, decisión del detector con ms, ms de audio enviado, bytes de la foto y ms de captura, `listen_end`, primer `answer_delta` (ms), `answer` (ms) y errores. Con eso, `glass-bench-latency.sh` podría leerlo todo del logcat. **✅ Hecho: `log` inyectado en `AssistantController`; líneas `pregunta n=… inicio|detector|enviada|respuesta|error|cancelada` en `YG.Assistant`, con `primer_delta_ms`, `respuesta_ms` (la del HUD), `total_ms`, foto y audio.** |
+| C2 | `glass/core/.../SpeechEndpointer.kt` y `glass/app/.../AppGraph.kt` | No se puede ver por qué decide el detector, y cambiar un umbral obliga a recompilar. | (a) Resumen por pregunta: ruido estimado (dBFS), pico, ms de inicio de voz, ms de silencio al decidir y decisión. (b) En debug, extras `ep_speech_db`, `ep_silence_db`, `ep_silence_ms`, `ep_min_speech_ms` y `ep_no_speech_ms` guardados en preferencias y usados por la fábrica `endpointer` de `AppGraph`. Así T06 se ajusta sin compilar. **✅ Hecho: `SpeechEndpointer.summary()` (línea `detector` por pregunta) y `SpeechEndpointer.Config`; extras `ep_*` en todas las builds, guardados en preferencias.** |
+| C3 | `AssistantController.kt` (flujo de audio) o `glass/capture/.../MicAudioSource.kt` | No hay forma de obtener el audio real del micro. | Extra de debug `dump_audio=true`: guarda el PCM de la última pregunta como WAV en `getExternalFilesDir()`. Sirve para escuchar el micro con NS/AGC, pasarlo por `server/tools/bench_stt.py` y ajustar `SpeechEndpointer` sin conexión con audio real de la Glass. **✅ Hecho (debug): `dump_audio=true` → `files/debug/ultima-pregunta.wav` (`DebugCaptureLink`).** |
+| C4 | `AssistantController.sendFreshFrame` o `glass/capture/.../CameraFrameSource.kt` | No se puede ver la foto que se envía (orientación, nitidez, exposición): T07 depende de preguntárselo al modelo. | Extra de debug `dump_frame=true`, que guarda el último JPEG en `getExternalFilesDir()` (`adb pull`). En el servidor, la alternativa es `YGLASS_SAVE_FRAMES=<dir>` en `session.py`. **✅ Hecho (debug): `dump_frame=true` → `files/debug/ultima-foto.jpg`.** |
+| C5 | `glass/capture/.../CameraFrameSource.kt` (~l. 138) | Gira solo según `SENSOR_ORIENTATION`. En un teléfono con la actividad fija en horizontal, la foto sale girada 90° (afecta a la Fase A, no a la Glass). En el emulador elige YUV 1280×720 porque, girado, 640×480 no cubre 640×360, y eso encarece la conversión (15–48 ms en el emulador). | Restar la rotación de la pantalla: `(sensor − rotaciónPantalla + 360) % 360` para la cámara trasera. Registrar también los ms hasta el primer fotograma tras `open()`, la luminancia media de cada `capture()` (para ver la AE) y los fps reales. **✅ Hecho: `FrameMath.frameRotation` (pantalla y, para giros de 180°, acelerómetro); log de ms hasta el primer frame, luminancia, fps y giro en cada foto.** |
 | C6 | `server/yglass_server/session.py` (`_run`) | La línea de log de cada respuesta no lleva `used_image`, la edad ni el tamaño de la foto, ni los ms de audio. Las **transcripciones vacías no se registran**: solo se envían a las gafas. | Añadir `used_image`, `frame_kb`, `frame_age_ms` y `audio_ms` a `timings` o a la línea. `log.info("[%s] transcripción vacía (%d ms de audio)")` en el caso `empty_transcript`. |
 | C7 | `server/yglass_server/session.py` y `stt.py` | No se registran `listen_start` ni `listen_end`. No hay medida objetiva del retardo de fin de voz. | Registrar `listen_end` con los ms de audio recibido. Con faster-whisper, `fin_voz_ms = audio_ms − fin del último segmento` mide el silencio que esperó el detector de las gafas. Eso sustituye al vídeo de T06. |
 | C8 | `server/yglass_server/app.py` (`logging.basicConfig(level=INFO)`) | El nivel de log es fijo. Los parciales del teleprompter se registran en DEBUG y no se ven, así que no hay `stt_ms` de parciales en T12. | Variable `YGLASS_LOG_LEVEL`, o un resumen en INFO al acabar cada escucha con parciales (n y mediana de `stt_ms`). |
-| C9 | `glass/client/.../OkHttpGlassLink.kt` | Registra "Conexión perdida … reintento", pero **no la conexión conseguida** ni cuánto tardó. | `log("Conectado a $url en N ms (intento k)")`. T03 se mediría con logcat en lugar de con el log del servidor y el cronómetro. |
-| C10 | `glass/app/.../tts/AndroidSpeaker.kt` | Sin `UtteranceProgressListener` no se puede medir el retardo del TTS (T09). Además, el tag `AndroidSpeaker` no es `YG.*`. | `onStart` / `onDone` / `onError` con ms desde `speak()`, y tag `YG.Speaker`. |
-| C11 | `glass/app/.../gesture/GlassGestureDetector.kt` y `MainActivity.dispatchKeyEvent` | No se registran los gestos reconocidos ni los descartados, así que ajustar los umbrales de 100 px en T02 es a ciegas. Tampoco se registran las teclas (botón de cámara). | Log de debug por gesto: tipo, dx, dy, velocidad, duración y dedos, también para los toques que no llegan a gesto; y las teclas recibidas. |
-| C12 | `glass/app/.../inventory/InventoryClient.kt` | No registra los tiempos de las peticiones HTTP (T11). | Log por petición: método, código, ms y bytes (`YG.Inventory`). |
-| C13 | `glass/app/.../HudViewModel.kt` (escaneo) | Registra los ms de decodificación de cada foto, pero no el **tiempo desde que se entra en el modo escaneo hasta la lectura**, que es lo que nota el usuario (T10). | Añadir los ms desde el inicio del escaneo y el número de fotos analizadas a la línea "código … (N ms)". |
-| C14 | `glass/core/.../Protocol.kt` (`ClientMessage.Hello`, sin usar) | La app **nunca envía `hello`**: el servidor corta a 3 × 34 por su configuración, no por lo que cabe en el HUD. Si T14 obliga a subir la letra, hay que tocar la app y `YGLASS_HUD_CHARS_PER_LINE` a la vez. El servidor tampoco sabe qué cliente ni qué versión se conecta. | Enviar `Hello(client = "glass-ee2/<versionName>", maxLines, charsPerLine)` al conectar, con los valores sacados de `dimens.xml`. |
-| C15 | Tags de log | Se mezclan `YG.*` con `AndroidSpeaker`, `HudViewModel`, `Teleprompter` y `OkHttpGlassLink`. `glass-install.sh` y los scripts tienen que listarlos uno a uno. | Unificar en `YG.*`. `OkHttpGlassLink` usa JUL con `-keepnames`: cambiar el nombre del logger con cuidado. |
-| C16 | `MainActivity.kt` (extras) | Sin `reset` por adb, las preguntas repetidas del banco llevan historial. Sin un extra de audio, la latencia con STT no se puede medir de forma reproducible. | Extra `reset=true`, que envía `reset`. Extra de debug `ask_audio=<ruta WAV>`, que reproduce un WAV por el mismo camino que el micro (`listen_start` → PCM → detector → `listen_end`) para hacer un banco de voz sin hablar. |
-| C17 | `AssistantController.start` (`frames.open()`) | La cámara está abierta todo el tiempo que la app está delante: es el mayor consumo probable (T15). Para compararlo hay que recompilar. | Opción de debug "cámara solo al escuchar" (abrir en `startListening`/`ask` y cerrar tras `capture()`), para medir con `glass-bench-battery.sh` las dos estrategias sobre la misma APK. |
+| C9 | `glass/client/.../OkHttpGlassLink.kt` | Registra "Conexión perdida … reintento", pero **no la conexión conseguida** ni cuánto tardó. | `log("Conectado a $url en N ms (intento k)")`. T03 se mediría con logcat en lugar de con el log del servidor y el cronómetro. **✅ Hecho: `YG.Link` "Conectado a … en N ms (intento k)", sin el token.** |
+| C10 | `glass/app/.../tts/AndroidSpeaker.kt` | Sin `UtteranceProgressListener` no se puede medir el retardo del TTS (T09). Además, el tag `AndroidSpeaker` no es `YG.*`. | `onStart` / `onDone` / `onError` con ms desde `speak()`, y tag `YG.Speaker`. **✅ Hecho: `UtteranceProgressListener`, tag `YG.Speaker`.** |
+| C11 | `glass/app/.../gesture/GlassGestureDetector.kt` y `MainActivity.dispatchKeyEvent` | No se registran los gestos reconocidos ni los descartados, así que ajustar los umbrales de 100 px en T02 es a ciegas. Tampoco se registran las teclas (botón de cámara). | Log de debug por gesto: tipo, dx, dy, velocidad, duración y dedos, también para los toques que no llegan a gesto; y las teclas recibidas. **✅ Hecho: `YG.Gesture` (nivel D), gestos, descartes y teclas.** |
+| C12 | `glass/app/.../inventory/InventoryClient.kt` | No registra los tiempos de las peticiones HTTP (T11). | Log por petición: método, código, ms y bytes (`YG.Inventory`). **✅ Hecho: `YG.Inventory`.** |
+| C13 | `glass/app/.../HudViewModel.kt` (escaneo) | Registra los ms de decodificación de cada foto, pero no el **tiempo desde que se entra en el modo escaneo hasta la lectura**, que es lo que nota el usuario (T10). | Añadir los ms desde el inicio del escaneo y el número de fotos analizadas a la línea "código … (N ms)". **✅ Hecho: `YG.Scan` "… a M ms de entrar en el escaneo, K fotos".** |
+| C14 | `glass/core/.../Protocol.kt` (`ClientMessage.Hello`, sin usar) | La app **nunca envía `hello`**: el servidor corta a 3 × 34 por su configuración, no por lo que cabe en el HUD. Si T14 obliga a subir la letra, hay que tocar la app y `YGLASS_HUD_CHARS_PER_LINE` a la vez. El servidor tampoco sabe qué cliente ni qué versión se conecta. | Enviar `Hello(client = "glass-ee2/<versionName>", maxLines, charsPerLine)` al conectar, con los valores sacados de `dimens.xml`. **✅ Hecho: `HudMetrics` mide la vista; `hello` una vez por sesión (el emulador da 3 × 39).** |
+| C15 | Tags de log | Se mezclan `YG.*` con `AndroidSpeaker`, `HudViewModel`, `Teleprompter` y `OkHttpGlassLink`. `glass-install.sh` y los scripts tienen que listarlos uno a uno. | Unificar en `YG.*`. `OkHttpGlassLink` usa JUL con `-keepnames`: cambiar el nombre del logger con cuidado. **✅ Hecho: todos los tags son `YG.*`; `OkHttpGlassLink` recibe un `log` con `YG.Link`. Scripts actualizados.** |
+| C16 | `MainActivity.kt` (extras) | Sin `reset` por adb, las preguntas repetidas del banco llevan historial. Sin un extra de audio, la latencia con STT no se puede medir de forma reproducible. | Extra `reset=true`, que envía `reset`. Extra de debug `ask_audio=<ruta WAV>`, que reproduce un WAV por el mismo camino que el micro (`listen_start` → PCM → detector → `listen_end`) para hacer un banco de voz sin hablar. **✅ Hecho: `reset=true` (todas las builds) y `ask_audio=<WAV>` (debug).** |
+| C17 | `AssistantController.start` (`frames.open()`) | La cámara está abierta todo el tiempo que la app está delante: es el mayor consumo probable (T15). Para compararlo hay que recompilar. | Opción de debug "cámara solo al escuchar" (abrir en `startListening`/`ask` y cerrar tras `capture()`), para medir con `glass-bench-battery.sh` las dos estrategias sobre la misma APK. **✅ Hecho: `camera_mode=on_demand` (todas las builds). En el emulador, +~120 ms con `ask`, 0 con voz (`glass/README.md`).** |
