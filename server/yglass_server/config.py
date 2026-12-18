@@ -13,6 +13,10 @@ def _get(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+def _flag(name: str) -> bool:
+    return (_get(name) or "").strip().lower() in ("1", "true", "yes", "si", "sí", "on")
+
+
 @dataclass(frozen=True)
 class Settings:
     stt_backend: str = "mock"  # mock | faster-whisper
@@ -43,6 +47,8 @@ class Settings:
     mqtt_password: str | None = None
     mqtt_ca_file: str | None = None  # CA propia para mqtts:// (implica TLS)
     telemetry_history: int = 50  # eventos que se guardan para el telemetry_snapshot
+    # Cada parcial del teleprompter en INFO (si no, en DEBUG; el resumen por escucha va siempre).
+    log_partials: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -79,4 +85,5 @@ class Settings:
             mqtt_password=_get("MQTT_PASSWORD"),
             mqtt_ca_file=_get("MQTT_CA_FILE"),
             telemetry_history=int(_get("TELEMETRY_HISTORY", str(d.telemetry_history))),
+            log_partials=_flag("LOG_PARTIALS"),
         )

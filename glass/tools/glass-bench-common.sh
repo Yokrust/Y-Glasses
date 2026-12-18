@@ -32,8 +32,9 @@ desde_byte() { tail -c "+$(($2 + 1))" "$1" 2>/dev/null || true; }
 # espacio en blanco: `read` no junta los campos vacíos como haría con tabuladores):
 #   hora  sesion  total_ms  stt_ms  vlm_first_token_ms  vlm_ms  modelo  memoria  texto
 # Formato de la línea (yglass_server/session.py, `_run`):
-#   2026-12-17 15:30:16,937 INFO yglass_server.session: [8e15f5f5] '¿Qué…?' → 1 ms · mock · memoria=0 {'vlm_first_token_ms': 0, …}
-# Los tiempos que no aparecen (stt_ms en las preguntas por texto) quedan vacíos.
+#   2026-12-17 15:30:16,937 INFO yglass_server.session: [8e15f5f5] '¿Qué…?' → 1 ms · mock · memoria=0 {'vlm_first_token_ms': 0, …} used_image=true frame_bytes=48004 …
+# Los tiempos que no aparecen (stt_ms en las preguntas por texto) quedan vacíos. Los campos
+# clave=valor que siguen a los timings no se leen aquí (los resume glass-report.sh).
 filtrar_respuestas() {
     awk '
     function campo(nombre,   r) {

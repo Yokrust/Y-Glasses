@@ -17,10 +17,13 @@ from fastapi.responses import FileResponse
 from . import __version__
 from .config import Settings
 from .inventory import create_router as inventory_router
+from .logfmt import configure_logging
+from .paths import default_inventory_db
 from .session import Session
 from .stt import STT, build_stt
 from .telemetry import ClientFactory, TelemetryHub, build_telemetry
 from .teleprompter import router as scripts_router
+from .teleprompter import scripts_dir
 from .vlm import VLM, build_vlm
 
 log = logging.getLogger("yglass")
@@ -167,7 +170,10 @@ def main() -> None:
     import uvicorn
 
     load_dotenv(Path.cwd() / ".env")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    level = configure_logging(os.environ)  # YGLASS_LOG_LEVEL (por defecto INFO)
+    inventory = ("PostgreSQL" if (os.environ.get("YGLASS_DATABASE_URL") or "").strip()
+                 else (os.environ.get("YGLASS_INVENTORY_DB") or "").strip() or default_inventory_db())
+    log.info("Log %s · guiones en %s · inventario en %s", logging.getLevelName(level), scripts_dir(), inventory)
     tls = ssl_options(os.environ)
     if tls:
         log.info("TLS activado: HTTPS y wss:// con %s", tls["ssl_certfile"])
@@ -176,5 +182,7 @@ def main() -> None:
         host=os.environ.get("YGLASS_HOST", "127.0.0.1"),
         port=int(os.environ.get("YGLASS_PORT", "8000")),
         ws_max_size=4 * 1024 * 1024,
+        # uvicorn (accesos, arranque) sigue el nivel, pero sin bajar de INFO, como las bibliotecas.
+        log_level=logging.getLevelName(max(level, logging.INFO)).lower(),
         **tls,
     )

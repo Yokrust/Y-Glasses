@@ -60,16 +60,16 @@ RUN groupadd --system --gid "${APP_UID}" app \
 COPY --from=build /app/.venv /app/.venv
 COPY --chown=app:app scripts /app/scripts
 
-# El paquete está instalado en site-packages: las rutas por defecto (data/ y scripts/ junto al
-# código) no servirían, así que se fijan aquí. YGLASS_HOST=0.0.0.0 es dentro del contenedor;
-# quién lo alcanza lo decide el puerto publicado (ver docker-compose.yml).
+# YGLASS_HOME: de ella cuelgan data/ (inventario SQLite) y scripts/ (guiones). Sin ella serían
+# relativas al directorio de trabajo, que también es /app; se fija para no depender de --workdir.
+# YGLASS_HOST=0.0.0.0 es dentro del contenedor; quién lo alcanza lo decide el puerto publicado
+# (ver docker-compose.yml).
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    YGLASS_HOME=/app \
     YGLASS_HOST=0.0.0.0 \
     YGLASS_PORT=8000 \
-    YGLASS_INVENTORY_DB=/app/data/inventory.db \
-    YGLASS_SCRIPTS_DIR=/app/scripts \
     HF_HOME=/cache/huggingface
 
 # UID numérico: así Kubernetes (runAsNonRoot) y los volúmenes lo ven sin resolver nombres.

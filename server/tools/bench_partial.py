@@ -40,8 +40,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from yglass_server.paths import BUNDLED_SCRIPTS_DIR  # noqa: E402
 from yglass_server.stt import DEFAULT_WHISPER_PROMPT, partial_token_limit, whisper_options  # noqa: E402
-from yglass_server.teleprompter import DEFAULT_SCRIPTS_DIR, find_scripts, load_script  # noqa: E402
+from yglass_server.teleprompter import find_scripts, load_script  # noqa: E402
 
 SAMPLE_RATE = 16_000
 GAP_S = 0.35  # pausa entre párrafos
@@ -179,7 +180,7 @@ def main() -> None:
 
     cache = Path(tempfile.gettempdir()) / "yglass-bench-partial"
     cache.mkdir(exist_ok=True)
-    scripts = {sid: load_script(p, sid) for sid, p in find_scripts(DEFAULT_SCRIPTS_DIR).items()}
+    scripts = {sid: load_script(p, sid) for sid, p in find_scripts(BUNDLED_SCRIPTS_DIR).items()}
 
     print(f"{'modelo':<7} {'ventana':>7} {'escenario':<22} {'parciales':>9} "
           f"{'mediana':>8} {'p90':>6} {'máx':>6}  (ms de STT por parcial, CPU int8)")

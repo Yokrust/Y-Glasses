@@ -1,7 +1,7 @@
 """Guiones del teleprompter: `GET /api/scripts` y `GET /api/scripts/{id}`.
 
 Los guiones son archivos `.md` o `.txt` de una carpeta (`YGLASS_SCRIPTS_DIR`, por defecto
-`server/scripts/`). Se leen en cada petición: basta con copiar un archivo para que aparezca.
+`scripts/` en `YGLASS_HOME` o el directorio de trabajo: `server/scripts/` desde `server/`). Se leen en cada petición: basta con copiar un archivo para que aparezca.
 
 - `.md`: el primer `# Título` es el título; el resto de encabezados son párrafos marcados como
   `heading`. Cada elemento de lista empieza párrafo. Se quitan las marcas de Markdown
@@ -23,8 +23,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .config import Settings
+from .paths import default_scripts_dir
 
-DEFAULT_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 SUFFIXES = (".md", ".txt")
 MAX_SCRIPT_BYTES = 256 * 1024
 WORDS_PER_MINUTE = 140  # lectura en voz alta, para estimar la duración
@@ -147,7 +147,8 @@ def load_script(path: Path, script_id: str | None = None) -> Script:
 
 
 def scripts_dir() -> Path:
-    return Path(os.environ.get("YGLASS_SCRIPTS_DIR") or DEFAULT_SCRIPTS_DIR).expanduser()
+    custom = (os.environ.get("YGLASS_SCRIPTS_DIR") or "").strip()
+    return Path(custom).expanduser() if custom else default_scripts_dir()
 
 
 def find_scripts(folder: Path) -> dict[str, Path]:

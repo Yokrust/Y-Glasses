@@ -40,6 +40,26 @@ async def transcribe_partial(stt: STT, pcm16: bytes, sample_rate: int = TARGET_R
     return await (fn or stt.transcribe)(pcm16, sample_rate)
 
 
+# detect_speech_end: el VAD corrió y no encontró voz (None = el backend no tiene VAD).
+NO_SPEECH = -1
+
+
+async def detect_speech_end(stt: STT, pcm16: bytes, sample_rate: int = TARGET_RATE) -> int | None:
+    """ms desde el principio del audio hasta el final de la última voz según el VAD del backend.
+
+    Sirve para medir cuánto silencio esperó el detector de fin de voz de las gafas
+    (`trailing_silence_ms = audio_ms − speech_end_ms`). None si el backend no tiene VAD (mock);
+    NO_SPEECH si lo tiene y no oyó voz. Nunca lanza: es solo para el log."""
+    fn = getattr(stt, "speech_end_ms", None)
+    if fn is None or not pcm16:
+        return None
+    try:
+        return await fn(pcm16, sample_rate)
+    except Exception:  # noqa: BLE001 - una medida del log no debe romper la respuesta
+        log.debug("VAD de fin de voz fallido", exc_info=True)
+        return None
+
+
 def pcm16_to_float(pcm16: bytes, sample_rate: int = TARGET_RATE) -> np.ndarray:
     """PCM 16 bit LE mono → float32 [-1, 1] a 16 kHz (re-muestrea si hace falta)."""
     if len(pcm16) % 2:
@@ -85,6 +105,7 @@ class FasterWhisperSTT:
         # Precalentar: la primera transcripción paga la inicialización (~1,5 s extra).
         segments, _ = self.model.transcribe(np.zeros(TARGET_RATE, dtype=np.float32), vad_filter=False)
         list(segments)
+        vad_speech_end_ms(np.zeros(TARGET_RATE, dtype=np.float32))  # carga el VAD (~1-5 s la primera vez)
 
     async def transcribe(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> str:
         return await self._transcribe(pcm16, sample_rate, partial=False)
@@ -106,6 +127,27 @@ class FasterWhisperSTT:
             return " ".join(s.text.strip() for s in segments).strip()
 
         return await asyncio.to_thread(run)
+
+    async def speech_end_ms(self, pcm16: bytes, sample_rate: int = TARGET_RATE) -> int:
+        """Fin de la última voz (ms) según el VAD Silero de faster-whisper, o NO_SPEECH."""
+        audio = pcm16_to_float(pcm16, sample_rate)
+        return await asyncio.to_thread(vad_speech_end_ms, audio)
+
+
+def vad_speech_end_ms(audio: np.ndarray) -> int:
+    """Final del último tramo de voz (ms, resolución de 32 ms) o NO_SPEECH.
+
+    Mismo VAD (Silero) y umbral que `vad_filter=True` al transcribir, pero sin los 400 ms de
+    relleno (`speech_pad_ms`) que añade a cada tramo, y cerrando un tramo tras 100 ms de silencio
+    en vez de 2 s (con 2 s, el audio de una pregunta acaba siempre "hablando"): se quiere el
+    instante en que se dejó de hablar. Tarda ~5 ms por pregunta y corre en paralelo con la
+    transcripción."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    if audio.size < 512:  # menos de una ventana del VAD
+        return NO_SPEECH
+    chunks = get_speech_timestamps(audio, VadOptions(speech_pad_ms=0, min_silence_duration_ms=100))
+    return round(chunks[-1]["end"] * 1000 / TARGET_RATE) if chunks else NO_SPEECH
 
 
 def whisper_options(language: str | None, initial_prompt: str | None) -> dict:

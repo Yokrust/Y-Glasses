@@ -110,7 +110,7 @@ local hace la inferencia. Módulos que pide el plan y su estado:
 
 ### 3.2 Números
 
-- **Tests:** servidor **114**; app **223** (`:core` 44, `:client` 44, `:capture` 20, `:scanner` 22,
+- **Tests:** servidor **136**; app **223** (`:core` 44, `:client` 44, `:capture` 20, `:scanner` 22,
   `:app` 93). Un test se omite a propósito: `RealServerIT`, que solo corre con `YGLASS_IT_URL`.
 - **CI:** `server`, `android` y `server-docker` en verde en GitHub Actions. `release` aún no se ha
   ejecutado nunca: solo corre al crear una etiqueta `v*`.
@@ -268,8 +268,10 @@ Y-Glasses/
 │   │   ├── inventory.py         API /api/inventory (SQLite / PostgreSQL)
 │   │   ├── teleprompter.py      API /api/scripts (guiones)
 │   │   ├── telemetry.py         Puente MQTT → eventos telemetry
+│   │   ├── logfmt.py            YGLASS_LOG_LEVEL y líneas clave=valor para medir
+│   │   ├── paths.py             Rutas por defecto de data/ y scripts/ (YGLASS_HOME o cwd)
 │   │   └── static/sim.html      Simulador web de las gafas
-│   ├── tests/                   pytest (114)
+│   ├── tests/                   pytest (136)
 │   ├── tools/                   bench_stt, bench_vlm, bench_partial, inventory_seed, mqtt_demo
 │   ├── scripts/                 Guiones de ejemplo del teleprompter
 │   ├── deploy/                  launchd (macOS) y systemd (Linux)
@@ -486,7 +488,7 @@ Para un teléfono basta con activar la depuración USB y usar `glass-install.sh`
 
 | Qué | Comando | Resultado actual |
 |---|---|---|
-| Servidor | `cd server && uv run pytest` | 114 ✅ |
+| Servidor | `cd server && uv run pytest` | 136 ✅ |
 | App (JVM) + APKs | `cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease` | 223 ✅ (1 omitido a propósito) |
 | Cámara y micro en emulador | `./gradlew :capture:connectedDebugAndroidTest` | 5 ✅ (al integrar `:capture`) |
 | Scripts | `bash -n`, `shellcheck`, `actionlint` | ✅ |
@@ -544,8 +546,8 @@ Herramientas de medida: `server/tools/bench_stt.py` (WER y latencia de Whisper),
 | **Whisper en frases cortas** | `base` confunde frases breves ("¿Qué animal es este?" → "que hay animal y ciste") | La imagen suele compensarlo; `small` en MPS si molesta |
 | **Picos de Gemini** | 4–5 s ocasionales | Activar el fallback (`YGLASS_GEMINI_FALLBACK_MODEL`) |
 | **Privacidad** | Con Gemini, cada pregunta e imagen va a Google | Usar Ollama si no es aceptable (más lento) |
-| **Python en checkouts nuevos** | uv puede elegir 3.12 si no hay `.python-version` | Añadir `server/.python-version` con `3.13` (pendiente) |
-| **Rutas por defecto en Docker** | `data/` y `scripts/` dependen de dónde se instale el paquete | La imagen fija `YGLASS_INVENTORY_DB` y `YGLASS_SCRIPTS_DIR` |
+| **Python en checkouts nuevos** | uv podía elegir 3.12 | Resuelto: `server/.python-version` fija `3.13` |
+| **Rutas por defecto de `data/` y `scripts/`** | Dependían de dónde se instalara el paquete | Resuelto: cuelgan de `YGLASS_HOME` o del directorio de trabajo (`server/` en local, launchd y systemd; `/app` en Docker). Arrancar desde otra carpeta usa la `data/` y `scripts/` de esa carpeta |
 
 ---
 
@@ -606,7 +608,7 @@ Del plan de pruebas (sección 5, C1–C17). Las más útiles:
 - **C2:** registrar por qué decide el `SpeechEndpointer` y permitir cambiar umbrales sin recompilar.
 - **C3/C4:** extras de debug para volcar el audio (WAV) y la foto enviada.
 - **C5:** en un teléfono con la actividad fija en horizontal, la foto puede salir girada 90°.
-- **C6–C8:** logs del servidor más completos (foto usada, transcripciones vacías, nivel de log configurable).
+- **C6–C8 (hechas):** el servidor registra `listen_start`/`listen_end`, foto usada, transcripciones vacías, fin de voz medido con el VAD (`trailing_silence_ms`) y `stt_ms` de los parciales; nivel con `YGLASS_LOG_LEVEL`. Ver `server/README.md` → "Logs para medir".
 - **C14:** la app nunca envía `hello`; si hay que subir la letra del HUD, el servidor debe saber cuántos caracteres caben.
 - **C15:** unificar todos los tags de log en `YG.*`.
 - **C17:** opción de abrir la cámara solo al preguntar (probablemente el mayor consumo).

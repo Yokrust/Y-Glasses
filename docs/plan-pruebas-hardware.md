@@ -408,9 +408,8 @@ a ritmo normal, sin tocar más:
 - El script da `stt_ms`, `total_ms` y `hud_ms`, y el CSV guarda cada transcripción.
 - **Frases exactas**: compara las transcripciones con la lista, sin mayúsculas ni puntuación.
   `glass-report.sh` las pone en una tabla.
-- Cuántas terminan en "no te entendí" o "no te oí". El servidor no registra las transcripciones
-  vacías (ver [C6](#5-cambios-sugeridos-en-el-código-para-poder-medir)): cuéntalas a mano en el
-  HUD.
+- Cuántas terminan en "no te entendí" o "no te oí". El servidor registra las transcripciones
+  vacías (`empty_transcript`, con `speech=false` si no oyó voz): `glass-report.sh` las cuenta.
 
 **Aceptación.**
 
@@ -694,8 +693,8 @@ adb logcat -v time -s Teleprompter:V      # "parcial «…» → posición/total
   ojo).
 - Saltos hacia delante equivocados.
 - Tiempo en resincronizar tras el salto de párrafo.
-- `stt_ms` de los parciales: no salen en el log del servidor en INFO (ver
-  [C8](#5-cambios-sugeridos-en-el-código-para-poder-medir)).
+- `stt_ms` de los parciales: línea `parciales … stt_ms_p50=… stt_ms_p90=…` del servidor al acabar
+  cada escucha (y cada parcial con `YGLASS_LOG_PARTIALS=1`).
 
 **Aceptación.**
 
@@ -911,9 +910,9 @@ Están ordenados por cuánto ayudan. La sesión de telemetría MQTT toca `glass/
 | C3 | `AssistantController.kt` (flujo de audio) o `glass/capture/.../MicAudioSource.kt` | No hay forma de obtener el audio real del micro. | Extra de debug `dump_audio=true`: guarda el PCM de la última pregunta como WAV en `getExternalFilesDir()`. Sirve para escuchar el micro con NS/AGC, pasarlo por `server/tools/bench_stt.py` y ajustar `SpeechEndpointer` sin conexión con audio real de la Glass. |
 | C4 | `AssistantController.sendFreshFrame` o `glass/capture/.../CameraFrameSource.kt` | No se puede ver la foto que se envía (orientación, nitidez, exposición): T07 depende de preguntárselo al modelo. | Extra de debug `dump_frame=true`, que guarda el último JPEG en `getExternalFilesDir()` (`adb pull`). En el servidor, la alternativa es `YGLASS_SAVE_FRAMES=<dir>` en `session.py`. |
 | C5 | `glass/capture/.../CameraFrameSource.kt` (~l. 138) | Gira solo según `SENSOR_ORIENTATION`. En un teléfono con la actividad fija en horizontal, la foto sale girada 90° (afecta a la Fase A, no a la Glass). En el emulador elige YUV 1280×720 porque, girado, 640×480 no cubre 640×360, y eso encarece la conversión (15–48 ms en el emulador). | Restar la rotación de la pantalla: `(sensor − rotaciónPantalla + 360) % 360` para la cámara trasera. Registrar también los ms hasta el primer fotograma tras `open()`, la luminancia media de cada `capture()` (para ver la AE) y los fps reales. |
-| C6 | `server/yglass_server/session.py` (`_run`) | La línea de log de cada respuesta no lleva `used_image`, la edad ni el tamaño de la foto, ni los ms de audio. Las **transcripciones vacías no se registran**: solo se envían a las gafas. | Añadir `used_image`, `frame_kb`, `frame_age_ms` y `audio_ms` a `timings` o a la línea. `log.info("[%s] transcripción vacía (%d ms de audio)")` en el caso `empty_transcript`. |
-| C7 | `server/yglass_server/session.py` y `stt.py` | No se registran `listen_start` ni `listen_end`. No hay medida objetiva del retardo de fin de voz. | Registrar `listen_end` con los ms de audio recibido. Con faster-whisper, `fin_voz_ms = audio_ms − fin del último segmento` mide el silencio que esperó el detector de las gafas. Eso sustituye al vídeo de T06. |
-| C8 | `server/yglass_server/app.py` (`logging.basicConfig(level=INFO)`) | El nivel de log es fijo. Los parciales del teleprompter se registran en DEBUG y no se ven, así que no hay `stt_ms` de parciales en T12. | Variable `YGLASS_LOG_LEVEL`, o un resumen en INFO al acabar cada escucha con parciales (n y mediana de `stt_ms`). |
+| C6 ✅ | `server/yglass_server/session.py` (`_run`) | La línea de log de cada respuesta no lleva `used_image`, la edad ni el tamaño de la foto, ni los ms de audio. Las **transcripciones vacías no se registran**: solo se envían a las gafas. | **Hecho.** La línea de respuesta acaba en `used_image=… frame_bytes=… frame_age_ms=… audio_ms=…` (el prefijo no cambia). Nuevas líneas `empty_transcript audio_ms=… stt_ms=…` y `fallo en el pipeline: Excepción stage=… text=…`. Ver `server/README.md` → "Logs para medir". |
+| C7 ✅ | `server/yglass_server/session.py` y `stt.py` | No se registran `listen_start` ni `listen_end`. No hay medida objetiva del retardo de fin de voz. | **Hecho.** Líneas `listen_start` y `listen_end audio_ms=…`. Con faster-whisper, la respuesta y el dictado llevan `speech_end_ms` (fin de la última voz según el VAD Silero, sin relleno) y `trailing_silence_ms` (el `fin_voz_ms` de esta propuesta: silencio que esperó el detector de las gafas). `glass-report.sh` hace la tabla. |
+| C8 ✅ | `server/yglass_server/app.py` (`logging.basicConfig(level=INFO)`) | El nivel de log es fijo. Los parciales del teleprompter se registran en DEBUG y no se ven, así que no hay `stt_ms` de parciales en T12. | **Hecho.** `YGLASS_LOG_LEVEL` (por defecto `INFO`); resumen `parciales n=… stt_ms_p50=… stt_ms_p90=…` en INFO al acabar cada escucha con parciales, y cada parcial en INFO con `YGLASS_LOG_PARTIALS=1`. Sin log a archivo propio: en macOS ya rota `deploy/macos/run.sh`. |
 | C9 | `glass/client/.../OkHttpGlassLink.kt` | Registra "Conexión perdida … reintento", pero **no la conexión conseguida** ni cuánto tardó. | `log("Conectado a $url en N ms (intento k)")`. T03 se mediría con logcat en lugar de con el log del servidor y el cronómetro. |
 | C10 | `glass/app/.../tts/AndroidSpeaker.kt` | Sin `UtteranceProgressListener` no se puede medir el retardo del TTS (T09). Además, el tag `AndroidSpeaker` no es `YG.*`. | `onStart` / `onDone` / `onError` con ms desde `speak()`, y tag `YG.Speaker`. |
 | C11 | `glass/app/.../gesture/GlassGestureDetector.kt` y `MainActivity.dispatchKeyEvent` | No se registran los gestos reconocidos ni los descartados, así que ajustar los umbrales de 100 px en T02 es a ciegas. Tampoco se registran las teclas (botón de cámara). | Log de debug por gesto: tipo, dx, dy, velocidad, duración y dedos, también para los toques que no llegan a gesto; y las teclas recibidas. |

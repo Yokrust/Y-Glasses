@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 
 from yglass_server.app import create_app
 from yglass_server.config import Settings
+from yglass_server.paths import BUNDLED_SCRIPTS_DIR
 from yglass_server.stt import MockSTT
-from yglass_server.teleprompter import DEFAULT_SCRIPTS_DIR, find_scripts, load_script, parse_markdown, slug
+from yglass_server.teleprompter import find_scripts, load_script, parse_markdown, slug
 from yglass_server.vlm import MockVLM
 
 
@@ -96,7 +97,7 @@ def test_missing_folder_is_an_empty_list(tmp_path, monkeypatch):
 
 
 def test_bundled_examples_parse():
-    found = find_scripts(DEFAULT_SCRIPTS_DIR)
+    found = find_scripts(BUNDLED_SCRIPTS_DIR)
     assert {"cambio-filtro-hidraulico", "presentacion-y-glasses"} <= found.keys()
     proc = load_script(found["cambio-filtro-hidraulico"])
     assert proc.title == "Cambio del filtro hidráulico"

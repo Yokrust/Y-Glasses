@@ -5,6 +5,10 @@ Además del ciclo pregunta → respuesta, `listen_start` admite dos opciones (ve
   (los últimos `window_ms`) y se envía `transcript_partial`. El audio puede durar lo que haga
   falta (teleprompter): la ventana es circular y no crece.
 - `mode: "dictation"`: `listen_end` devuelve solo el `transcript` final, sin preguntar al VLM.
+
+Log (INFO, campos `clave=valor` de logfmt.kv; formato en README → "Logs para medir"): una línea
+por `listen_start`, `listen_end`, respuesta, dictado, transcripción vacía, fallo y escucha con
+parciales (resumen); cada parcial va en DEBUG, o en INFO con YGLASS_LOG_PARTIALS.
 """
 
 from __future__ import annotations
@@ -20,7 +24,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from .config import Settings
 from .hud import clean, format_for_hud
-from .stt import STT, TARGET_RATE, transcribe_partial
+from .logfmt import kv, stats_ms
+from .stt import NO_SPEECH, STT, TARGET_RATE, detect_speech_end, transcribe_partial
 from .vlm import VLM, system_prompt
 
 if TYPE_CHECKING:
@@ -75,6 +80,8 @@ class Session:
         self.recent = bytearray()
         self.audio_total = 0  # bytes recibidos desde listen_start (también los que pasan de 30 s)
         self.partial_task: asyncio.Task | None = None
+        self.partial_stt_ms: list[int] = []  # stt_ms de cada parcial de la escucha (para el resumen)
+        self.partial_sent = 0
         # Memoria corta: últimas N preguntas y respuestas de esta conexión (solo texto).
         self.memory: deque[tuple[str, str]] = deque(maxlen=max(0, settings.memory_turns))
         self.memory_epoch = 0  # cambia con cada `reset`: una respuesta en vuelo no la repuebla
@@ -146,19 +153,27 @@ class Session:
                                               PARTIAL_INTERVAL_MS)
             self.partial_window_ms = _clamp(msg.get("window_ms"), *PARTIAL_WINDOW_RANGE, PARTIAL_WINDOW_MS)
             self.listening = True
+            log.info("[%s] listen_start %s", self.id,
+                     kv(mode=mode, partial=self.partial, sample_rate=self.sample_rate))
             if self.partial:
+                self.partial_stt_ms, self.partial_sent = [], 0
                 self.partial_task = asyncio.create_task(self._partial_loop())
         elif kind == "listen_end":
             if not self.listening:
                 await self.error("bad_message", "listen_end sin listen_start.")
                 return
             self.listening = False
-            self._stop_partial()
             audio, self.audio = bytes(self.audio), bytearray()
+            audio_ms = self._bytes_to_ms(self.audio_total)
+            log.info("[%s] listen_end %s", self.id, kv(
+                mode=self.mode, audio_ms=audio_ms,
+                # Pasó de MAX_AUDIO_SECONDS: solo se transcribe lo que cabe.
+                truncated=True if self.audio_total > len(audio) else None))
+            self._stop_partial("listen_end")
             if self.mode == "dictation":
-                self._start(self._dictate(audio))
+                self._start(self._dictate(audio, audio_ms))
             else:
-                self._start(self._run(audio=audio))
+                self._start(self._run(audio=audio, audio_ms=audio_ms))
         elif kind == "ask":
             text = str(msg.get("text") or "").strip()
             if not text:
@@ -195,9 +210,11 @@ class Session:
         self.task = None
         self._stop_partial()
 
-    def _stop_partial(self) -> None:
-        if self.partial_task and not self.partial_task.done():
-            self.partial_task.cancel()
+    def _stop_partial(self, end: str = "cancel") -> None:
+        if self.partial_task:
+            self._log_partial_summary(end)
+            if not self.partial_task.done():
+                self.partial_task.cancel()
         self.partial_task = None
         self.partial = False
         self.recent.clear()
@@ -207,6 +224,25 @@ class Session:
 
     def _bytes_to_ms(self, n: int) -> int:
         return n * 1000 // (self.sample_rate * 2)
+
+    def _log_partial_summary(self, end: str) -> None:
+        """Una línea por escucha con parciales: cuántos se transcribieron y su stt_ms."""
+        st = stats_ms(self.partial_stt_ms)
+        log.info("[%s] parciales %s", self.id, kv(
+            n=len(self.partial_stt_ms), sent=self.partial_sent,
+            stt_ms_p50=st.get("p50"), stt_ms_p90=st.get("p90"), stt_ms_max=st.get("max"),
+            audio_ms=self._bytes_to_ms(self.audio_total), interval_ms=self.partial_interval_ms,
+            window_ms=self.partial_window_ms, end=end))
+        self.partial_stt_ms, self.partial_sent = [], 0
+
+    async def _speech_fields(self, vad: asyncio.Task[int | None] | None, audio: bytes) -> dict[str, Any]:
+        """Campos del VAD para el log: fin de la voz y silencio que esperó el detector de las gafas."""
+        end = await vad if vad else None
+        if end is None:
+            return {}
+        if end == NO_SPEECH:
+            return {"speech": False}
+        return {"speech_end_ms": end, "trailing_silence_ms": max(0, self._bytes_to_ms(len(audio)) - end)}
 
     # ---- transcripción parcial y dictado ---------------------------------------------------
 
@@ -233,10 +269,12 @@ class Session:
                 t0 = time.perf_counter()
                 text = await transcribe_partial(self.stt, window, self.sample_rate)
                 stt_ms = round((time.perf_counter() - t0) * 1000)
+                self.partial_stt_ms.append(stt_ms)
                 if not text or text == last_text:
                     continue
                 last_text = text
                 seq += 1
+                self.partial_sent += 1
                 await self.send({
                     "type": "transcript_partial",
                     "text": text,
@@ -245,35 +283,52 @@ class Session:
                     "window_ms": self._bytes_to_ms(len(window)),
                     "stt_ms": stt_ms,
                 })
-                log.debug("[%s] parcial %d (%d ms de STT): %r", self.id, seq, stt_ms, text)
+                log.log(logging.INFO if self.settings.log_partials else logging.DEBUG,
+                        "[%s] parcial %s", self.id, kv(seq=seq, stt_ms=stt_ms, audio_ms=self._bytes_to_ms(total),
+                                                      window_ms=self._bytes_to_ms(len(window)), text=text))
         except asyncio.CancelledError:
             raise
         except Exception:  # un parcial fallido no debe tumbar la escucha
             log.exception("[%s] fallo en la transcripción parcial", self.id)
 
-    async def _dictate(self, audio: bytes) -> None:
+    async def _dictate(self, audio: bytes, audio_ms: int | None = None) -> None:
         """Modo dictado: solo STT. El `transcript` (aunque esté vacío) es la respuesta final."""
+        vad = asyncio.create_task(detect_speech_end(self.stt, audio, self.sample_rate))
         try:
             t0 = time.perf_counter()
             text = await self.stt.transcribe(audio, self.sample_rate)
             stt_ms = round((time.perf_counter() - t0) * 1000)
             await self.send({"type": "transcript", "text": text, "final": True, "stt_ms": stt_ms})
-            log.info("[%s] dictado (%d ms): %r", self.id, stt_ms, text)
+            log.info("[%s] dictado (%d ms): %r %s", self.id, stt_ms, text,
+                     kv(audio_ms=audio_ms, **await self._speech_fields(vad, audio)))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.exception("[%s] fallo en el dictado", self.id)
+            log.exception("[%s] fallo en el dictado: %s %s", self.id, exc.__class__.__name__,
+                          kv(audio_ms=audio_ms))
             await self.error("backend_error", str(exc) or exc.__class__.__name__)
+        finally:
+            vad.cancel()
 
-    def _fresh_frame(self) -> bytes | None:
-        if self.frame and time.monotonic() - self.frame.received_at <= self.settings.frame_max_age_s:
-            return self.frame.data
-        return None
+    def _fresh_frame(self) -> tuple[bytes | None, dict[str, Any]]:
+        """La última foto si no es más vieja que `frame_max_age_s`, y sus datos para el log
+        (tamaño y edad también si es vieja: así se ve por qué no se usó)."""
+        frame = self.frame
+        if frame is None:
+            return None, {}
+        age = time.monotonic() - frame.received_at
+        info = {"frame_bytes": len(frame.data), "frame_age_ms": round(age * 1000)}
+        return (frame.data if age <= self.settings.frame_max_age_s else None), info
 
-    async def _run(self, *, audio: bytes | None = None, text: str | None = None) -> None:
+    async def _run(self, *, audio: bytes | None = None, text: str | None = None,
+                   audio_ms: int | None = None) -> None:
         t0 = time.perf_counter()
         ms = lambda: round((time.perf_counter() - t0) * 1000)  # noqa: E731
         timings: dict[str, int] = {}
+        stage = "stt" if audio is not None else "vlm"
+        used_image: bool | None = None
+        frame_info: dict[str, Any] = {}
+        vad = asyncio.create_task(detect_speech_end(self.stt, audio, self.sample_rate)) if audio else None
         try:
             if audio is not None:
                 text = await self.stt.transcribe(audio, self.sample_rate)
@@ -281,9 +336,12 @@ class Session:
                 await self.send({"type": "transcript", "text": text})
                 if not text:
                     await self.error("empty_transcript", "No se entendió el audio.")
+                    log.info("[%s] empty_transcript %s", self.id, kv(
+                        audio_ms=audio_ms, stt_ms=timings["stt_ms"], **await self._speech_fields(vad, audio)))
                     return
 
-            image = self._fresh_frame()
+            stage = "vlm"
+            image, frame_info = self._fresh_frame()
             used_image = bool(image) and self.vlm.vision
             system = system_prompt(self.max_lines, self.chars_per_line)
             question = text or ""
@@ -315,13 +373,22 @@ class Session:
                 "model": model,
                 "timings": timings,
             })
-            log.info("[%s] %r → %d ms · %s · memoria=%d %s", self.id, text, timings["total_ms"], model,
-                     len(history), timings)
+            # Los campos clave=valor van DESPUÉS de los timings: glass-bench-common.sh
+            # (filtrar_respuestas) lee la línea hasta ahí y no se ve afectado.
+            extra = kv(used_image=used_image, **frame_info, audio_ms=audio_ms,
+                       **(await self._speech_fields(vad, audio or b"")))
+            log.info("[%s] %r → %d ms · %s · memoria=%d %s %s", self.id, text, timings["total_ms"], model,
+                     len(history), timings, extra)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # el error se reporta a las gafas; la conexión sigue viva
-            log.exception("[%s] fallo en el pipeline", self.id)
+            log.exception("[%s] fallo en el pipeline: %s %s", self.id, exc.__class__.__name__, kv(
+                stage=stage, text=text, audio_ms=audio_ms, used_image=used_image, **frame_info,
+                elapsed_ms=ms(), **timings))
             await self.error("backend_error", str(exc) or exc.__class__.__name__)
+        finally:
+            if vad:
+                vad.cancel()
 
 
 def _clamp(value: Any, lo: int, hi: int, default: int) -> int:

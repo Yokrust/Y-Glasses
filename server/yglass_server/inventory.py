@@ -15,7 +15,8 @@ Ficha: `codigo`, `nombre`, `referencia`, `ubicacion`, `stock`, `stock_minimo`, `
 Base de datos, detrás de una interfaz mínima ([InventoryStore]) y SQL estándar:
 
 - **SQLite** por defecto (biblioteca estándar), en `YGLASS_INVENTORY_DB`
-  (por defecto `server/data/inventory.db`; `:memory:` para pruebas).
+  (por defecto `data/inventory.db` en `YGLASS_HOME` o el directorio de trabajo, es decir,
+  `server/data/inventory.db` desde `server/`; `:memory:` para pruebas).
 - **PostgreSQL** si se define `YGLASS_DATABASE_URL` (`postgresql://usuario:clave@host/bd`);
   necesita `psycopg` (`uv sync --extra postgres`).
 
@@ -40,8 +41,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .config import Settings
+from .paths import default_inventory_db
 
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "inventory.db"
 MAX_CODE_LEN = 128
 MAX_DELTA = 100_000
 
@@ -234,8 +235,8 @@ class SqlStore:
 class SQLiteStore(SqlStore):
     """SQLite con una sola conexión compartida (la API usa un hilo por petición: se serializa)."""
 
-    def __init__(self, path: str | Path = DEFAULT_DB):
-        self.path = str(path)
+    def __init__(self, path: str | Path | None = None):
+        self.path = str(default_inventory_db() if path is None else path)
         if self.path != ":memory:":
             Path(self.path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(
@@ -290,7 +291,7 @@ def open_store(env: Mapping[str, str] | None = None) -> InventoryStore:
     url = (env.get("YGLASS_DATABASE_URL") or "").strip()
     if url:
         return PostgresStore(url)
-    path = (env.get("YGLASS_INVENTORY_DB") or "").strip() or DEFAULT_DB
+    path = (env.get("YGLASS_INVENTORY_DB") or "").strip() or default_inventory_db(env)
     return SQLiteStore(path)
 
 

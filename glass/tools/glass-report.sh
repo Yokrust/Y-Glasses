@@ -86,6 +86,31 @@ resumen_log() {
         printf 'Transcripciones (últimas 30; compáralas con lo que se dijo para estimar el WER):\n\n'
         printf '| Hora | stt_ms | Texto |\n|---|---:|---|\n%s\n\n' "$voz"
     fi
+    resumen_campos "$log"
+}
+
+# Campos clave=valor de las líneas del servidor (C6–C8 del plan; ver server/README.md → "Logs
+# para medir"). Con un log anterior a ellos, las filas salen vacías.
+resumen_campos() {
+    local log="$1" respuestas
+    # Valores numéricos de "clave=N" en la entrada, uno por línea (nada si no aparece).
+    valores() { { grep -oE " $1=[0-9]+" || true; } | sed 's/.*=//'; }
+    lineas() { grep -E "$1" "$log" || true; }
+    respuestas="$(lineas '\] .* → [0-9]+ ms · .* · memoria=[0-9]+ \{')"
+    printf -- '- Transcripciones vacías: %s · respuestas con foto: %s de %s\n\n' \
+        "$(lineas '\] empty_transcript ' | grep -c . || true)" \
+        "$(grep -c ' used_image=true' <<<"$respuestas" || true)" "$(grep -c ' used_image=' <<<"$respuestas" || true)"
+    printf '| Medida (ms) | n | mediana | p90 | máx | mín |\n|---|---:|---:|---:|---:|---:|\n'
+    lineas ' trailing_silence_ms=' | valores trailing_silence_ms |
+        fila_estadisticas "fin de voz: silencio tras la última voz (trailing_silence_ms, VAD)"
+    lineas "\] listen_end mode='ask' " | valores audio_ms |
+        fila_estadisticas "audio por pregunta (listen_end audio_ms)"
+    valores frame_age_ms <<<"$respuestas" | fila_estadisticas "edad de la foto al preguntar (frame_age_ms)"
+    valores frame_bytes <<<"$respuestas" | fila_estadisticas "tamaño de la foto (frame_bytes, bytes)"
+    lineas '\] parcial seq=' | valores stt_ms |
+        fila_estadisticas "parciales: stt_ms de cada uno (YGLASS_LOG_PARTIALS)"
+    lineas '\] parciales n=' | valores stt_ms_p50 | fila_estadisticas "parciales: mediana de stt_ms por escucha"
+    echo
 }
 
 {

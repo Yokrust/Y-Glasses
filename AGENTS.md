@@ -20,7 +20,7 @@ Gemini y devuelve ≤ 3 líneas. Incluye escaneo de códigos, inventario, telepr
 | `docs/plan-pruebas-hardware.md` | Pruebas en teléfono y gafas reales | — |
 | `.github/workflows/` | CI (server, android, server-docker, release) | — |
 
-Estado esperado: **114 tests del servidor y 223 de la app en verde** (1 omitido a propósito:
+Estado esperado: **136 tests del servidor y 223 de la app en verde** (1 omitido a propósito:
 `RealServerIT`, que solo corre con `YGLASS_IT_URL`). Si cambias algo, deja estas cifras iguales o
 mayores y actualiza la documentación si cambian.
 
