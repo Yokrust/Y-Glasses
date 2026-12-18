@@ -110,7 +110,7 @@ local hace la inferencia. Módulos que pide el plan y su estado:
 
 ### 3.2 Números
 
-- **Tests:** servidor **114**; app **259** (`:core` 57, `:client` 45, `:capture` 28, `:scanner` 22,
+- **Tests:** servidor **136**; app **259** (`:core` 57, `:client` 45, `:capture` 28, `:scanner` 22,
   `:app` 107). Un test se omite a propósito: `RealServerIT`, que solo corre con `YGLASS_IT_URL`.
 - **CI:** `server`, `android` y `server-docker` en verde en GitHub Actions. `release` aún no se ha
   ejecutado nunca: solo corre al crear una etiqueta `v*`.
@@ -268,8 +268,10 @@ Y-Glasses/
 │   │   ├── inventory.py         API /api/inventory (SQLite / PostgreSQL)
 │   │   ├── teleprompter.py      API /api/scripts (guiones)
 │   │   ├── telemetry.py         Puente MQTT → eventos telemetry
+│   │   ├── logfmt.py            YGLASS_LOG_LEVEL y líneas clave=valor para medir
+│   │   ├── paths.py             Rutas por defecto de data/ y scripts/ (YGLASS_HOME o cwd)
 │   │   └── static/sim.html      Simulador web de las gafas
-│   ├── tests/                   pytest (114)
+│   ├── tests/                   pytest (136)
 │   ├── tools/                   bench_stt, bench_vlm, bench_partial, inventory_seed, mqtt_demo
 │   ├── scripts/                 Guiones de ejemplo del teleprompter
 │   ├── deploy/                  launchd (macOS) y systemd (Linux)
@@ -486,7 +488,7 @@ Para un teléfono basta con activar la depuración USB y usar `glass-install.sh`
 
 | Qué | Comando | Resultado actual |
 |---|---|---|
-| Servidor | `cd server && uv run pytest` | 114 ✅ |
+| Servidor | `cd server && uv run pytest` | 136 ✅ |
 | App (JVM) + APKs | `cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease` | 259 ✅ (1 omitido a propósito) |
 | Cámara y micro en emulador | `./gradlew :capture:connectedDebugAndroidTest` | 5 ✅ (al integrar `:capture`) |
 | Scripts | `bash -n`, `shellcheck`, `actionlint` | ✅ |
@@ -544,8 +546,8 @@ Herramientas de medida: `server/tools/bench_stt.py` (WER y latencia de Whisper),
 | **Whisper en frases cortas** | `base` confunde frases breves ("¿Qué animal es este?" → "que hay animal y ciste") | La imagen suele compensarlo; `small` en MPS si molesta |
 | **Picos de Gemini** | 4–5 s ocasionales | Activar el fallback (`YGLASS_GEMINI_FALLBACK_MODEL`) |
 | **Privacidad** | Con Gemini, cada pregunta e imagen va a Google | Usar Ollama si no es aceptable (más lento) |
-| **Python en checkouts nuevos** | uv puede elegir 3.12 si no hay `.python-version` | Añadir `server/.python-version` con `3.13` (pendiente) |
-| **Rutas por defecto en Docker** | `data/` y `scripts/` dependen de dónde se instale el paquete | La imagen fija `YGLASS_INVENTORY_DB` y `YGLASS_SCRIPTS_DIR` |
+| **Python en checkouts nuevos** | uv podía elegir 3.12 | Resuelto: `server/.python-version` fija `3.13` |
+| **Rutas por defecto de `data/` y `scripts/`** | Dependían de dónde se instalara el paquete | Resuelto: cuelgan de `YGLASS_HOME` o del directorio de trabajo (`server/` en local, launchd y systemd; `/app` en Docker). Arrancar desde otra carpeta usa la `data/` y `scripts/` de esa carpeta |
 
 ---
 
@@ -598,18 +600,23 @@ adb) y con la bisagra y el tornillo Torx T4.
 | Fallback de Gemini | Definir `YGLASS_GEMINI_FALLBACK_MODEL` |
 | Firma de releases | Crear un keystore y los *secrets* `YG_KEYSTORE_*`; subir `versionName` antes de la primera etiqueta |
 
-### 14.3 Mejoras de código sugeridas (para medir en hardware)
+### 14.3 Instrumentación para medir en hardware (hecha)
 
-Del plan de pruebas (sección 5, C1–C17). **En la app están hechos C1–C5 y C9–C17** (rama
-`claude/instrumentacion-app-fcf550`): log por pregunta en `YG.Assistant` (latencia del HUD,
-primer `answer_delta`, foto, audio y resumen del detector), umbrales del detector con extras `ep_*`,
-volcados de WAV y JPEG en debug, foto derecha en teléfonos (C5), `hello` con lo que cabe en el HUD,
-tags unificados en `YG.*`, `reset` y `ask_audio` por adb y `camera_mode=on_demand`. Cómo usarlo:
-[`glass/README.md`, "Medir en hardware"](../glass/README.md#medir-en-hardware).
+Las 17 mejoras que pedía el plan de pruebas (sección 5, C1–C17) están **hechas**, así que el primer
+día con hardware se puede medir sin recompilar:
 
-Queda:
+- **App (C1–C5, C9–C17):** log por pregunta en `YG.Assistant` (latencia del HUD, primer
+  `answer_delta`, foto, audio y resumen del detector de fin de voz), umbrales del detector con
+  extras `ep_*`, volcados de WAV y JPEG en debug, foto derecha en teléfonos (C5), `hello` con lo que
+  cabe en el HUD (3 × 39 en el emulador), tags unificados en `YG.*`, `reset` y `ask_audio` por adb y
+  `camera_mode=on_demand`. Cómo usarlo:
+  [`glass/README.md`, "Medir en hardware"](../glass/README.md#medir-en-hardware).
+- **Servidor (C6–C8):** registra `listen_start`/`listen_end`, la foto usada (tamaño y edad), las
+  transcripciones vacías, el silencio que esperó el detector de las gafas medido con el VAD
+  (`trailing_silence_ms`) y un resumen de los parciales del teleprompter; nivel con
+  `YGLASS_LOG_LEVEL`. Ver `server/README.md`, "Logs para medir".
 
-- **C6–C8:** logs del servidor más completos (foto usada, transcripciones vacías, nivel de log configurable).
+Lo que queda es usarlo con el teléfono y las gafas (§14.1) y ajustar con los datos.
 
 ### 14.4 Funcionalidades pendientes del plan original
 

@@ -46,7 +46,7 @@ flowchart LR
 Todo funciona **en el emulador `glass_ee2` y en el simulador web**. Las gafas todavía no han
 llegado: lo que solo se puede comprobar con ellas está en la [tabla del final](#lo-que-falta-probar-en-hardware-real).
 
-**Servidor** ([`server/`](server/README.md)): Python 3.13, FastAPI y uv; 114 tests.
+**Servidor** ([`server/`](server/README.md)): Python 3.13, FastAPI y uv; 136 tests.
 
 - Protocolo v1 con token opcional (`YGLASS_TOKEN`) y TLS opcional (`wss://`).
 - STT con faster-whisper (extra opcional `whisper`). Hay una comparativa de modelos y dispositivos
@@ -147,7 +147,7 @@ compilarla e instalarla con `glass/tools/glass-install.sh --release --build`.
 Son los mismos comandos que ejecuta la integración continua (desde la raíz del repositorio):
 
 ```bash
-(cd server && uv sync && uv run pytest)        # 114 tests
+(cd server && uv sync && uv run pytest)        # 136 tests
 ```
 
 ```bash

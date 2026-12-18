@@ -18,7 +18,12 @@ uv sync                      # dependencias básicas
 uv run yglass-server         # http://127.0.0.1:8000  → abre el simulador en el navegador
 ```
 
-Sin configuración usa backends **mock** (sin modelos), útil para probar el flujo.
+Sin configuración usa backends **mock** (sin modelos), útil para probar el flujo. `.python-version`
+fija Python 3.13 (sin él, en un checkout nuevo uv podía elegir 3.12). Ojo: `uv sync` desinstala
+los extras que no se le pasan; con Whisper y MQTT, `uv sync --extra whisper --extra mqtt`.
+
+`data/` (inventario SQLite) y `scripts/` (guiones) cuelgan de `YGLASS_HOME` o, sin ella, del
+directorio de trabajo: arrancado desde `server/` son `server/data` y `server/scripts`, como siempre.
 
 ### Con modelos reales
 
@@ -167,8 +172,11 @@ sin recompilar la configuración: un `X509TrustManager` en OkHttp construido a p
 | `YGLASS_HUD_CHARS_PER_LINE` | `34` | |
 | `YGLASS_FRAME_MAX_AGE_S` | `10` | imágenes más viejas no se usan |
 | `YGLASS_TOKEN` | — | si se define, `/ws` exige `?token=` (y `/api/scripts`, `?token=` o `Authorization: Bearer`) |
-| `YGLASS_SCRIPTS_DIR` | `server/scripts/` | guiones `.md` / `.txt` del teleprompter |
+| `YGLASS_HOME` | directorio de trabajo | carpeta de la que cuelgan `data/` y `scripts/` (en Docker, `/app`) |
+| `YGLASS_SCRIPTS_DIR` | `$YGLASS_HOME/scripts` | guiones `.md` / `.txt` del teleprompter (desde `server/`: `server/scripts/`) |
 | `YGLASS_HOST` / `YGLASS_PORT` | `127.0.0.1` / `8000` | |
+| `YGLASS_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. `DEBUG` solo afecta a los mensajes del servidor: las bibliotecas (httpx, uvicorn…) se quedan en `INFO` |
+| `YGLASS_LOG_PARTIALS` | — | `1` = cada parcial del teleprompter en `INFO` con su `stt_ms` (si no, en `DEBUG`). El resumen por escucha sale siempre |
 
 ## Simulador
 
@@ -280,6 +288,72 @@ uv run pytest
 | `tools/mqtt_demo.py` | No mide: publica métricas, estado de un script y alertas de ejemplo por MQTT (demo del HUD de telemetría). |
 | `tools/bench_vlm.py` | Latencia extremo a extremo de un servidor arrancado (`ask` + imagen): mediana, p90 y qué modelo respondió. Cada pregunta es una petición al VLM. |
 
+## Logs para medir
+
+Para las pruebas en hardware ([`docs/plan-pruebas-hardware.md`](../docs/plan-pruebas-hardware.md))
+el servidor registra en `INFO` una línea por evento de cada conexión `[sesión]`. Los datos van al
+final como `clave=valor` separados por espacios (los textos, entre comillas con `repr`), y **los
+campos que no aplican no se escriben**. Líneas reales, sin la hora del principio
+(`2026-12-17 17:12:17,776 `): Whisper `base` en CPU, VLM mock, `YGLASS_LOG_PARTIALS=1`, voz
+sintetizada con `say` más 700 ms de silencio; la pregunta por voz con foto, una por texto, una
+sin audio, una solo con silencio y un dictado con parciales:
+
+```
+INFO yglass_server.session: [5c29aa6d] listen_start mode='ask' partial=false sample_rate=16000
+INFO yglass_server.session: [5c29aa6d] listen_end mode='ask' audio_ms=2983
+INFO yglass_server.session: [5c29aa6d] 'Oye. ¿Cuántas tuercas quedan?' → 301 ms · mock · memoria=0 {'stt_ms': 300, 'vlm_first_token_ms': 0, 'vlm_ms': 1, 'total_ms': 301} used_image=true frame_bytes=48004 frame_age_ms=303 audio_ms=2983 speech_end_ms=2304 trailing_silence_ms=679
+INFO yglass_server.session: [5c29aa6d] '¿Qué ves?' → 0 ms · mock · memoria=1 {'vlm_first_token_ms': 0, 'vlm_ms': 0, 'total_ms': 0} used_image=true frame_bytes=48004 frame_age_ms=303
+INFO yglass_server.session: [5c29aa6d] listen_start mode='ask' partial=false sample_rate=16000
+INFO yglass_server.session: [5c29aa6d] listen_end mode='ask' audio_ms=0
+INFO yglass_server.session: [5c29aa6d] empty_transcript audio_ms=0 stt_ms=0
+INFO yglass_server.session: [5c29aa6d] listen_start mode='ask' partial=false sample_rate=16000
+INFO yglass_server.session: [5c29aa6d] listen_end mode='ask' audio_ms=1400
+INFO yglass_server.session: [5c29aa6d] empty_transcript audio_ms=1400 stt_ms=3 speech=false
+INFO yglass_server.session: [5c29aa6d] listen_start mode='dictation' partial=true sample_rate=16000
+INFO yglass_server.session: [5c29aa6d] parcial seq=1 stt_ms=264 audio_ms=800 window_ms=800 text='Oh yeah.'
+INFO yglass_server.session: [5c29aa6d] parcial seq=2 stt_ms=286 audio_ms=1600 window_ms=1600 text='Oye. Cuentas de...'
+INFO yglass_server.session: [5c29aa6d] parcial seq=3 stt_ms=301 audio_ms=2400 window_ms=2400 text='Oye. ¿Cuántas tuercas quedan?'
+(… 6 parciales más …)
+INFO yglass_server.session: [5c29aa6d] listen_end mode='dictation' audio_ms=8951
+INFO yglass_server.session: [5c29aa6d] parciales n=10 sent=9 stt_ms_p50=315 stt_ms_p90=338 stt_ms_max=344 audio_ms=8951 interval_ms=800 window_ms=4000 end='listen_end'
+INFO yglass_server.session: [5c29aa6d] dictado (409 ms): 'Oye. ¿Cuántas tuercas quedan? Oye. ¿Cuántas tuercas quedan? Oye. ¿Cuántas tuercas quedan?' audio_ms=8951 speech_end_ms=8256 trailing_silence_ms=695
+```
+
+| Línea | Campos |
+|---|---|
+| respuesta (`'texto' → N ms · modelo · memoria=N {timings}`) | La parte hasta `{timings}` no cambia: la leen `glass/tools/glass-bench-latency.sh` y `glass-report.sh`. Después: `used_image`; `frame_bytes` y `frame_age_ms` de la última foto si hay alguna (también si era demasiado vieja y no se usó); `audio_ms` en las preguntas por voz; `speech_end_ms` y `trailing_silence_ms` con faster-whisper. |
+| `listen_start` | `mode`, `partial`, `sample_rate`. |
+| `listen_end` | `mode`, `audio_ms` (audio recibido desde `listen_start`) y `truncated=true` si pasó de 30 s. |
+| `empty_transcript` | Whisper no entendió nada: `audio_ms`, `stt_ms` y `speech=false` si el VAD no oyó voz (las gafas enviaron silencio). |
+| `dictado (N ms): 'texto'` | Modo dictado; mismos campos de audio y VAD que la respuesta. |
+| `parcial` | Cada `transcript_partial` enviado: `seq`, `stt_ms`, `audio_ms`, `window_ms`, `text`. En `DEBUG`, o en `INFO` con `YGLASS_LOG_PARTIALS=1`. |
+| `parciales` | Resumen al acabar cada escucha con parciales: `n` (transcripciones), `sent` (enviadas: cambió el texto), `stt_ms_p50`/`p90`/`max`, `audio_ms`, `interval_ms`, `window_ms` y `end` (`listen_end` o `cancel`). |
+| `fallo en el pipeline: Excepción` | `ERROR` con la traza; `stage` (`stt` o `vlm`), `text`, `audio_ms`, datos de la foto, `elapsed_ms` y los tiempos que hubiera. El dictado: `fallo en el dictado`. |
+
+**Fin de voz (T06).** `speech_end_ms` es el final de la última voz según el VAD Silero de
+faster-whisper (sin el relleno de 400 ms que usa al transcribir; resolución 32 ms) y
+`trailing_silence_ms = audio − speech_end_ms` es el silencio que esperó el detector de las gafas
+antes de mandar `listen_end`. Con voz sintetizada y 700 ms de silencio añadido mide 679–705 ms;
+con ruido de −40 dBFS, ~60 ms menos. No incluye la red ni lo que tarda el servidor en contestar.
+El VAD corre en paralelo con Whisper (~5 ms) y no retrasa la respuesta. Con `YGLASS_STT=mock` no
+hay VAD y estos campos no salen.
+
+**Leerlos.** `glass/tools/glass-report.sh -l LOG` resume todo (incluida una tabla con
+`trailing_silence_ms`, `audio_ms`, la foto y los parciales). A mano: `grep -oE
+'trailing_silence_ms=[0-9]+' LOG`.
+
+**Dónde está el log.** El servidor escribe en stderr y no tiene log a archivo propio:
+
+- a mano, `uv run yglass-server 2>&1 | tee ~/yglass-server.log` (es el que piden los scripts);
+- como servicio en macOS, `~/Library/Logs/yglasses/server.log`, que ya rota `deploy/macos/run.sh`
+  (ver [Logs](#logs)). Úsalo directamente con `glass-report.sh -l`; no hace falta otra rotación;
+- con systemd, `journalctl -u yglasses --since today -o cat > server.log`: con `-o cat` las
+  líneas quedan como en la terminal (la hora la escribe el propio servidor);
+- con Docker, `docker compose logs --no-color --no-log-prefix server > server.log`.
+
+`YGLASS_LOG_FILE` no es del servidor: es la variable con la que el LaunchAgent le dice a `run.sh`
+qué archivo rotar (launchd escribe en él la salida del proceso).
+
 ## Estructura
 
 | Archivo | Qué hace |
@@ -291,6 +365,8 @@ uv run pytest
 | `yglass_server/teleprompter.py` | Guiones del teleprompter: `/api/scripts` |
 | `yglass_server/telemetry.py` | HUD de telemetría: puente MQTT, reglas, límite por tópico, snapshot y acks |
 | `yglass_server/hud.py` | Limpieza de markdown y corte a N líneas |
+| `yglass_server/logfmt.py` | `YGLASS_LOG_LEVEL` y formato `clave=valor` de las líneas para medir |
+| `yglass_server/paths.py` | Rutas por defecto de `data/` y `scripts/` (`YGLASS_HOME` o directorio de trabajo) |
 | `yglass_server/static/sim.html` | Simulador web de las gafas |
 
 ## Inventario (escaneo de productos)
@@ -332,7 +408,7 @@ curl 'http://127.0.0.1:8000/api/inventory?q=rodamiento'
 
 | Variable | Por defecto | Qué hace |
 |---|---|---|
-| `YGLASS_INVENTORY_DB` | `server/data/inventory.db` | Archivo SQLite (se crea con la tabla al primer uso; `data/` está en `.gitignore`) |
+| `YGLASS_INVENTORY_DB` | `$YGLASS_HOME/data/inventory.db` (desde `server/`: `server/data/inventory.db`) | Archivo SQLite (se crea con la tabla al primer uso; `data/` está en `.gitignore`) |
 | `YGLASS_DATABASE_URL` | — | Si se define, PostgreSQL en lugar de SQLite: `postgresql://usuario:clave@host:5432/planta`. Necesita `uv sync --extra postgres` (psycopg 3) |
 
 La base de datos se abre en la primera petición; si no se puede (PostgreSQL caído, sin
@@ -519,7 +595,9 @@ docker compose ps                            # el estado incluye el HEALTHCHECK 
   - el paquete se instala desde `uv.lock` (`--locked`);
   - la imagen final no lleva uv ni el código fuente, solo el venv, y corre como el usuario
     sin privilegios `app` (UID 10001);
-  - el `HEALTHCHECK` pide `/health`.
+  - el `HEALTHCHECK` pide `/health`;
+  - `YGLASS_HOME=/app`: el inventario va en `/app/data` (el volumen) y los guiones en
+    `/app/scripts`, sin fijar cada ruta a mano.
 - **Extras**: `YGLASS_EXTRAS=whisper docker compose up -d --build` (o
   `docker build --build-arg EXTRAS=whisper .`). Varios extras van separados por espacios:
   `"whisper postgres"`.
