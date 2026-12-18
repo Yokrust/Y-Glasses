@@ -55,6 +55,7 @@ class ProtocolCodecTest {
         assertEquals(parse("""{"type":"listen_end"}"""), parse(ProtocolCodec.encode(ClientMessage.ListenEnd)))
         assertEquals(parse("""{"type":"cancel"}"""), parse(ProtocolCodec.encode(ClientMessage.Cancel)))
         assertEquals(parse("""{"type":"ping"}"""), parse(ProtocolCodec.encode(ClientMessage.Ping)))
+        assertEquals(parse("""{"type":"reset"}"""), parse(ProtocolCodec.encode(ClientMessage.Reset)))
     }
 
     @Test
@@ -77,6 +78,7 @@ class ProtocolCodecTest {
             ClientMessage.Ask("hola \"mundo\"\n"),
             ClientMessage.Cancel,
             ClientMessage.Ping,
+            ClientMessage.Reset,
         )
         for (message in all) {
             assertEquals(message, ProtocolCodec.decodeClient(ProtocolCodec.encode(message)), "$message")

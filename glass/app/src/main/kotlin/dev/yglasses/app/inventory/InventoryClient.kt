@@ -101,10 +101,14 @@ data class RestEndpoint(val base: HttpUrl, val token: String?) {
  * el usuario escanea otra configuración), así que se lee en cada petición.
  *
  * Tiempos cortos: en planta es mejor un "sin conexión" a los pocos segundos que esperar.
+ *
+ * [log] recibe una línea por petición (C12; en la app, tag `YG.Inventory`):
+ * `GET /api/inventory/8412345678905 → 200 en 48 ms (231 B)` o `… → fallo (SocketTimeoutException) en 5003 ms`.
  */
 class InventoryClient(
     private val serverUrl: () -> String,
     private val http: OkHttpClient = defaultHttp(),
+    private val log: (String) -> Unit = {},
 ) : InventoryApi {
 
     override suspend fun lookup(code: String): InventoryResult {
@@ -125,9 +129,23 @@ class InventoryClient(
 
     private fun badUrl() = InventoryResult.Failed("URL del servidor no válida")
 
-    private suspend fun call(request: Request): InventoryResult = try {
-        http.newCall(request).await().use(::parse)
-    } catch (e: IOException) {
+    private suspend fun call(request: Request): InventoryResult {
+        val t0 = System.nanoTime()
+        val what = "${request.method} ${request.url.encodedPath}"
+        fun ms() = (System.nanoTime() - t0) / 1_000_000
+        return try {
+            http.newCall(request).await().use { r ->
+                val text = r.body.string()
+                log("$what → ${r.code} en ${ms()} ms (${text.toByteArray().size} B)")
+                parse(r.code, text)
+            }
+        } catch (e: IOException) {
+            log("$what → fallo (${e.javaClass.simpleName}) en ${ms()} ms")
+            failed(e)
+        }
+    }
+
+    private fun failed(e: IOException): InventoryResult =
         InventoryResult.Failed(
             when (e) {
                 is SocketTimeoutException -> "El servidor no responde"
@@ -136,11 +154,9 @@ class InventoryClient(
             },
             offline = true,
         )
-    }
 
-    private fun parse(r: Response): InventoryResult {
-        val text = r.body.string()
-        return when (r.code) {
+    private fun parse(code: Int, text: String): InventoryResult {
+        return when (code) {
             in 200..299 -> try {
                 InventoryResult.Found(JSON.decodeFromString(InventoryItem.serializer(), text))
             } catch (_: SerializationException) {
@@ -157,7 +173,7 @@ class InventoryClient(
             409 -> InventoryResult.Rejected(detail(text) ?: "Stock insuficiente", field(text, "stock"))
             401, 403 -> InventoryResult.Failed("Token no válido para el inventario")
             503 -> InventoryResult.Failed(detail(text) ?: "Inventario no disponible")
-            else -> InventoryResult.Failed("Error del servidor (HTTP ${r.code})")
+            else -> InventoryResult.Failed("Error del servidor (HTTP $code)")
         }
     }
 

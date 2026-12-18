@@ -61,6 +61,76 @@ class FrameMathTest {
         assertEquals(0, FrameMath.normalizeRotation(360))
     }
 
+    // --- giro de la foto (C5) ---
+
+    @Test fun `glass EE2 horizontal natural usa el giro del sensor`() {
+        assertEquals(0, FrameMath.frameRotation(sensorOrientation = 0, displayRotation = 0))
+        assertEquals(90, FrameMath.frameRotation(sensorOrientation = 90, displayRotation = 0)) // emulador glass_ee2
+    }
+
+    @Test fun `telefono con la actividad fija en horizontal no gira la foto`() {
+        // Sensor trasero típico de teléfono (90°) y pantalla girada 90° (ROTATION_90): antes salía girada.
+        assertEquals(0, FrameMath.frameRotation(sensorOrientation = 90, displayRotation = 90))
+        // Algunos teléfonos montan el sensor a 270°.
+        assertEquals(180, FrameMath.frameRotation(sensorOrientation = 270, displayRotation = 90))
+        // Horizontal invertido (ROTATION_270).
+        assertEquals(180, FrameMath.frameRotation(sensorOrientation = 90, displayRotation = 270))
+    }
+
+    @Test fun `telefono en vertical`() {
+        assertEquals(90, FrameMath.frameRotation(sensorOrientation = 90, displayRotation = 0))
+    }
+
+    @Test fun `camara delantera en espejo`() {
+        assertEquals(0, FrameMath.frameRotation(sensorOrientation = 270, displayRotation = 90, frontFacing = true))
+        assertEquals(270, FrameMath.frameRotation(sensorOrientation = 270, displayRotation = 0, frontFacing = true))
+    }
+
+    @Test fun `la orientacion del dispositivo solo corrige giros de 180`() {
+        // Teléfono en horizontal "al revés" con la actividad fija en landscape: la pantalla sigue
+        // en ROTATION_90 (dispositivo a 270°), pero el acelerómetro dice 90° → la foto se da la vuelta.
+        assertEquals(180, FrameMath.frameRotation(90, displayRotation = 90, deviceOrientation = 90))
+        // Coincide con la pantalla: nada cambia.
+        assertEquals(0, FrameMath.frameRotation(90, displayRotation = 90, deviceOrientation = 270))
+        // Otro eje (teléfono en vertical con la actividad horizontal): se ignora.
+        assertEquals(0, FrameMath.frameRotation(90, displayRotation = 90, deviceOrientation = 0))
+        assertEquals(0, FrameMath.frameRotation(90, displayRotation = 90, deviceOrientation = 180))
+        // Glass con la cabeza inclinada más de 45°: se ignora; boca abajo, se corrige.
+        assertEquals(0, FrameMath.frameRotation(0, displayRotation = 0, deviceOrientation = 90))
+        assertEquals(180, FrameMath.frameRotation(0, displayRotation = 0, deviceOrientation = 180))
+    }
+
+    @Test fun `redondeo de la orientacion con histeresis`() {
+        assertEquals(0, FrameMath.snapOrientation(10))
+        assertEquals(90, FrameMath.snapOrientation(80))
+        assertEquals(0, FrameMath.snapOrientation(350))
+        assertEquals(270, FrameMath.snapOrientation(260))
+        assertNull(FrameMath.snapOrientation(-1)) // plano: sin dato
+        assertEquals(90, FrameMath.snapOrientation(-1, previous = 90))
+        // Cerca de la bisectriz no cambia hasta pasar la histéresis.
+        assertEquals(0, FrameMath.snapOrientation(55, previous = 0))
+        assertEquals(90, FrameMath.snapOrientation(65, previous = 0))
+        assertEquals(0, FrameMath.snapOrientation(305, previous = 0))
+        assertEquals(270, FrameMath.snapOrientation(290, previous = 0))
+    }
+
+    @Test fun `luminancia media del plano Y`() {
+        val w = 64; val h = 32
+        val uniform = ByteArray(w * h * 3 / 2) { if (it < w * h) 200.toByte() else 0 }
+        assertEquals(200, FrameMath.meanLuma(uniform, w, h))
+        // Mitad izquierda negra y derecha blanca → ~128 (la croma no cuenta).
+        val split = ByteArray(w * h * 3 / 2) { i -> if (i < w * h && i % w >= w / 2) 255.toByte() else 0 }
+        assertEquals(128.0, FrameMath.meanLuma(split, w, h, step = 1).toDouble(), 1.0)
+    }
+
+    @Test fun `la rotacion calculada da una foto derecha`() {
+        // De punta a punta: un frame "vertical" del sensor de un teléfono (sensor 90°) en una
+        // actividad horizontal (pantalla 90°) no se gira: sale tal cual, solo recortado y escalado.
+        val img = sample(16, 8)
+        val rot = FrameMath.frameRotation(sensorOrientation = 90, displayRotation = 90)
+        assertArrayEquals(img.nv21(), convert(img, 2, rot, Dim(16, 8)))
+    }
+
     // --- rango de fps ---
 
     @Test fun `rango de fps`() {

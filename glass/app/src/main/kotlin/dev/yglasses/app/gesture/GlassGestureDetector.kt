@@ -20,8 +20,9 @@
  * de https://github.com/googlesamples/glass-enterprise-samples (Google LLC).
  *
  * Cambios de Y-Glasses (2026): portado de Java a Kotlin, paquete dev.yglasses.app.gesture,
- * KDoc traducido al español y comprobación de nulos de currentDownEvent. Los umbrales y la
- * lógica de detección (ángulos, distancias, velocidades) son los del original.
+ * KDoc traducido al español, comprobación de nulos de currentDownEvent y un registro opcional
+ * ([trace]) de cada toque, reconocido o descartado, con sus medidas. Los umbrales y la lógica de
+ * detección (ángulos, distancias, velocidades) son los del original.
  */
 
 package dev.yglasses.app.gesture
@@ -45,6 +46,11 @@ import kotlin.math.tan
  * horizontal del touchpad está entre 60° y 120°; cualquier otro deslizamiento cuenta como
  * SWIPE_FORWARD o SWIPE_BACKWARD según el signo del movimiento en X.
  *
+ * Con [trace], cada toque deja una línea (C11 del plan de pruebas en hardware) para ajustar los
+ * umbrales de [SWIPE_DISTANCE_THRESHOLD_PX] y [SWIPE_VELOCITY_THRESHOLD_PX] en la Glass:
+ * `gesto SWIPE_FORWARD dedos=1 dx=-212 dy=8 vx=-1630 vy=40 ms=140 tap=no` o
+ * `descartado dedos=1 dx=-62 dy=3 vx=-480 vy=0 ms=210 tap=no` (ni tap ni deslizamiento).
+ *
  * ```
  *           ______________________________________________________________
  *          |                     \        UP         /                    |
@@ -61,7 +67,12 @@ import kotlin.math.tan
  *           --------------------------------------------------------------
  * ```
  */
-class GlassGestureDetector(context: Context, private val onGestureListener: OnGestureListener) {
+class GlassGestureDetector(
+    context: Context,
+    private val onGestureListener: OnGestureListener,
+    /** Recibe una línea por toque (reconocido o no); null = sin registro. */
+    private val trace: ((String) -> Unit)? = null,
+) {
 
     /** Gestos que se reconocen. */
     enum class Gesture {
@@ -101,6 +112,7 @@ class GlassGestureDetector(context: Context, private val onGestureListener: OnGe
 
             override fun onFinish() {
                 isTapAndHoldPerformed = true
+                trace?.invoke("gesto TAP_AND_HOLD dedos=1 ms=$TAP_AND_HOLD_THRESHOLD_MS")
                 onGestureListener.onGesture(Gesture.TAP_AND_HOLD)
             }
         }
@@ -128,6 +140,8 @@ class GlassGestureDetector(context: Context, private val onGestureListener: OnGe
     private var secondFingerDistanceY = 0f
     private var velocityTracker: VelocityTracker? = null
     private var currentDownEvent: MotionEvent? = null
+    /** Gesto notificado en el último ACTION_UP (para [trace]). */
+    private var recognized: Gesture? = null
 
     /**
      * Procesa un [MotionEvent] que llega a la actividad.
@@ -199,7 +213,11 @@ class GlassGestureDetector(context: Context, private val onGestureListener: OnGe
                 val pointerId = motionEvent.getPointerId(motionEvent.actionIndex)
                 firstFingerVelocityX = tracker.getXVelocity(pointerId)
                 firstFingerVelocityY = tracker.getYVelocity(pointerId)
+                val twoFingers = isTwoFingerGesture
+                val held = isTapAndHoldPerformed
+                recognized = null
                 handled = detectGesture()
+                if (!held) trace?.invoke(describe(recognized, twoFingers, handled, motionEvent))
                 onTouchEnded()
             }
 
@@ -239,21 +257,21 @@ class GlassGestureDetector(context: Context, private val onGestureListener: OnGe
             if (abs(firstFingerDistanceY) < SWIPE_DISTANCE_THRESHOLD_PX ||
                 abs(firstFingerVelocityY) < SWIPE_VELOCITY_THRESHOLD_PX
             ) {
-                if (isInTapRegion) return onGestureListener.onGesture(Gesture.TAP)
+                if (isInTapRegion) return notify(Gesture.TAP)
             } else if (firstFingerDistanceY < 0) {
-                return onGestureListener.onGesture(Gesture.SWIPE_UP)
+                return notify(Gesture.SWIPE_UP)
             } else if (firstFingerDistanceY > 0) {
-                return onGestureListener.onGesture(Gesture.SWIPE_DOWN)
+                return notify(Gesture.SWIPE_DOWN)
             }
         } else {
             if (abs(firstFingerDistanceX) < SWIPE_DISTANCE_THRESHOLD_PX ||
                 abs(firstFingerVelocityX) < SWIPE_VELOCITY_THRESHOLD_PX
             ) {
-                if (isInTapRegion) return onGestureListener.onGesture(Gesture.TAP)
+                if (isInTapRegion) return notify(Gesture.TAP)
             } else if (firstFingerDistanceX < 0) {
-                return onGestureListener.onGesture(Gesture.SWIPE_FORWARD)
+                return notify(Gesture.SWIPE_FORWARD)
             } else if (firstFingerDistanceX > 0) {
-                return onGestureListener.onGesture(Gesture.SWIPE_BACKWARD)
+                return notify(Gesture.SWIPE_BACKWARD)
             }
         }
         return false
@@ -264,24 +282,36 @@ class GlassGestureDetector(context: Context, private val onGestureListener: OnGe
             if (abs(firstFingerDistanceY) < SWIPE_DISTANCE_THRESHOLD_PX ||
                 abs(firstFingerVelocityY) < SWIPE_VELOCITY_THRESHOLD_PX
             ) {
-                if (isInTapRegion) return onGestureListener.onGesture(Gesture.TWO_FINGER_TAP)
+                if (isInTapRegion) return notify(Gesture.TWO_FINGER_TAP)
             } else if (firstFingerDistanceY < 0 && secondFingerDistanceY < 0) {
-                return onGestureListener.onGesture(Gesture.TWO_FINGER_SWIPE_UP)
+                return notify(Gesture.TWO_FINGER_SWIPE_UP)
             } else if (firstFingerDistanceY > 0 && secondFingerDistanceY > 0) {
-                return onGestureListener.onGesture(Gesture.TWO_FINGER_SWIPE_DOWN)
+                return notify(Gesture.TWO_FINGER_SWIPE_DOWN)
             }
         } else {
             if (abs(firstFingerDistanceX) < SWIPE_DISTANCE_THRESHOLD_PX ||
                 abs(firstFingerVelocityX) < SWIPE_VELOCITY_THRESHOLD_PX
             ) {
-                if (isInTapRegion) return onGestureListener.onGesture(Gesture.TWO_FINGER_TAP)
+                if (isInTapRegion) return notify(Gesture.TWO_FINGER_TAP)
             } else if (firstFingerDistanceX < 0 && secondFingerDistanceX < 0) {
-                return onGestureListener.onGesture(Gesture.TWO_FINGER_SWIPE_FORWARD)
+                return notify(Gesture.TWO_FINGER_SWIPE_FORWARD)
             } else if (firstFingerDistanceX > 0 && secondFingerDistanceX > 0) {
-                return onGestureListener.onGesture(Gesture.TWO_FINGER_SWIPE_BACKWARD)
+                return notify(Gesture.TWO_FINGER_SWIPE_BACKWARD)
             }
         }
         return false
+    }
+
+    private fun notify(gesture: Gesture): Boolean {
+        recognized = gesture
+        return onGestureListener.onGesture(gesture)
+    }
+
+    private fun describe(gesture: Gesture?, twoFingers: Boolean, handled: Boolean, up: MotionEvent): String {
+        val head = if (gesture != null) "gesto ${gesture.name}" else "descartado"
+        return "$head dedos=${if (twoFingers) 2 else 1} dx=${firstFingerDistanceX.toInt()} dy=${firstFingerDistanceY.toInt()}" +
+            " vx=${firstFingerVelocityX.toInt()} vy=${firstFingerVelocityY.toInt()} ms=${up.eventTime - up.downTime}" +
+            " tap=${if (isInTapRegion) "si" else "no"}" + if (gesture != null && !handled) " sin_accion" else ""
     }
 
     private fun onTouchEnded() {

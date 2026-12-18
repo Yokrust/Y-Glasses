@@ -132,6 +132,30 @@ class OkHttpGlassLinkTest {
     }
 
     @Test
+    fun `registra la conexion conseguida con los ms y el intento, sin el token`() {
+        val logs = java.util.concurrent.LinkedBlockingQueue<String>()
+        val logged = OkHttpGlassLink(
+            httpClient = OkHttpClient.Builder().build(),
+            scope = scope,
+            backoff = Backoff(initialMs = 100, maxMs = 100, jitter = 0.0),
+            log = { logs += it },
+        )
+        try {
+            server.enqueue(MockResponse.Builder().code(503).build()) // primer intento falla
+            enqueueUpgrade()
+            logged.connect(url() + "?token=secreto")
+            await { logged.connection.first { it is ConnectionState.Connected } }
+            val lines = generateSequence { logs.poll() }.toList()
+            assertTrue(lines.any { it.startsWith("Conexión perdida (HTTP 503); reintento 1") }, lines.toString())
+            val ok = lines.single { it.startsWith("Conectado a ") }
+            assertTrue(Regex("""Conectado a ws://[^ ?]+/ws en \d+ ms \(intento 2\)""").matches(ok), ok)
+            assertFalse("secreto" in lines.joinToString())
+        } finally {
+            logged.close()
+        }
+    }
+
+    @Test
     fun `transcript, answer_delta y answer llegan a events en orden`() {
         enqueueUpgrade()
         val sent = listOf(

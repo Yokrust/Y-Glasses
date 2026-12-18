@@ -27,6 +27,9 @@ sealed interface ClientMessage {
     data object Cancel : ClientMessage
     data object Ping : ClientMessage
 
+    /** Borra la memoria corta de la sesión (opcional en el protocolo v1; sin respuesta). */
+    data object Reset : ClientMessage
+
     /** Alerta de telemetría vista (tap sobre el aviso). El servidor responde con [ServerEvent.TelemetryAcked]. */
     data class TelemetryAck(val id: String) : ClientMessage
 }

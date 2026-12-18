@@ -180,3 +180,140 @@ Tiempos (640×360): en el emulador, JPEG→luminancia ~1 ms y ZXing ~1 ms (pasad
 ~8-16 ms (pasada a fondo, una de cada tres fotos); en un portátil, 3 ms frente a ~22 ms sin
 código. Los códigos de barras se aceptan cuando dos fotos dan el mismo texto, porque ZXing a
 veces lee un EAN equivocado con dígito de control válido.
+
+## Medir en hardware
+
+Instrumentación para el primer día con teléfono y gafas ([`docs/plan-pruebas-hardware.md`](../docs/plan-pruebas-hardware.md),
+sección 5): todo se mide con logcat y extras de adb, **sin recompilar**. Una línea por evento,
+nunca una por trozo de audio o por fotograma.
+
+```bash
+# Todo lo de la app (todos los tags empiezan por YG.):
+adb logcat -v time | grep --line-buffered -E ' [VDIWEF]/YG\.'
+# Solo las preguntas:
+adb logcat -v time -s YG.Assistant:V
+```
+
+### Tags
+
+| Tag | Qué registra |
+|---|---|
+| `YG.Assistant` | Cada pregunta (`n=`): inicio, resumen del detector de fin de voz, envío (audio, foto, tiempos) y respuesta o error. También la conexión (`conectado sesion=… hud=3x34`), el `hello` y el `reset`. |
+| `YG.Link` | WebSocket: `Conectado a ws://… en N ms (intento k)` (sin el token) y `Conexión perdida (…); reintento k en N ms`. |
+| `YG.CameraFrameSource` | Al abrir: sensor, pantalla, dispositivo y giro aplicado, tamaño, ms de apertura y hasta el primer frame. En cada foto: ms de conversión y JPEG, luminancia media (autoexposición), fps reales y giro. |
+| `YG.MicAudioSource` | Inicio y fin de cada grabación, efectos de audio (NS/AGC) disponibles. |
+| `YG.Speaker` | TTS: `locución 3 empieza a 412 ms de speak()` y `… termina a 3105 ms de speak() (sonó 2693 ms)`. |
+| `YG.Gesture` | Cada toque del touchpad, reconocido o descartado, con `dx`, `dy`, velocidades, ms y si quedó en la zona de tap; y cada tecla (botón de cámara) con su acción. Nivel D. |
+| `YG.Scan` | Modo escaneo: ms de cada foto analizada (D) y `código QR (2 ms) a 1576 ms de entrar en el escaneo, 6 fotos`. |
+| `YG.Inventory` | `GET /api/inventory/8412345678905 → 200 en 48 ms (231 B)`. |
+| `YG.Hud` | Lo que cabe en la respuesta del HUD (se envía en `hello`). |
+| `YG.Measure` | Ajustes de medida activos y avisos de extras no válidos. |
+| `YG.Debug` | Solo debug: volcados y audio inyectado. |
+| `YG.Teleprompter`, `YG.Telemetry` | Sus modos (antes `Teleprompter` y `Telemetry`). |
+
+### Una pregunta en el log
+
+Pregunta por voz en el emulador con `ask_audio` y el servidor en modo mock:
+
+```text
+I/YG.Assistant: pregunta n=2 inicio modo=voz
+I/YG.Assistant: pregunta n=2 detector fin=silencio ms=2689 ruido_db=-96 pico_db=-13.6 voz_desde_ms=300 silencio_ms=1089
+D/YG.CameraFrameSource: capture(): 9701 B, conversión 13 ms + JPEG 0 ms · luma 182 · 27.5 fps · giro 90°
+I/YG.Assistant: pregunta n=2 enviada modo=voz escucha_ms=2757 audio_ms=2688 foto_b=9701 foto_espera_ms=0 foto_ms=13 camara=abierta t_ms=2773
+I/YG.Assistant: pregunta n=2 respuesta transcript_ms=4 primer_delta_ms=5 respuesta_ms=8 total_ms=2781 imagen=si lineas=3 t_ms=2781
+```
+
+- `detector`: motivo del fin (`silencio`, `maximo`, `sin_voz` o `tap`), audio procesado, ruido de fondo
+  estimado y pico (dBFS), cuándo empezó la voz y cuánto silencio esperó. Con esto se ajustan los
+  umbrales (T06) sin vídeo.
+- `enviada`: cuánto duró la escucha, ms de audio enviados y la foto (bytes, espera a la cámara y
+  captura). `t_ms` es siempre el tiempo desde el tap (o desde el extra `ask`).
+- `respuesta`: `transcript_ms`, `primer_delta_ms` (cuándo empieza a verse texto) y `respuesta_ms`
+  (la latencia que pinta el HUD) se miden desde el envío de `listen_end`/`ask`; `total_ms`, desde el tap.
+- Otros finales: `cancelada fase=…`, `descartada motivo=sin_voz`, `error codigo=…`,
+  `perdida motivo=sin_conexion`, `sin_respuesta motivo=nueva_pregunta`.
+
+### Extras de adb (todas las builds)
+
+Se guardan en `SharedPreferences` (`yglasses_medidas`) y siguen activos al reiniciar la app.
+Admiten `--es`, `--ei`, `--ef` o `--ez` indistintamente. Entrecomilla todo el `adb shell`.
+
+| Extra | Qué hace | Por defecto |
+|---|---|---|
+| `ep_speech_db` | Margen sobre el ruido para considerar voz (dB, 1–40) | 12 |
+| `ep_silence_db` | Margen sobre el ruido para considerar silencio (dB, 0–40) | 6 |
+| `ep_silence_ms` | Silencio tras la voz para terminar (200–5000) | 1000 |
+| `ep_min_speech_ms` | Voz seguida necesaria para darla por buena (50–2000) | 150 |
+| `ep_no_speech_ms` | Sin voz en este tiempo, se descarta la pregunta (1000–30000) | 6000 |
+| `ep_max_ms` | Escucha máxima (2000–60000) | 15000 |
+| `ep_floor_db` | Nivel mínimo de la voz aunque no haya ruido (dBFS, -90 a -10) | -45 |
+| `ep_reset=true` | Vuelve a los umbrales por defecto | — |
+| `camera_mode` | `always` (cámara abierta mientras la app se ve) u `on_demand` (C17, ver abajo) | `always` |
+| `reset=true` | Envía `reset`: borra la memoria corta del servidor. No se guarda. | — |
+
+```bash
+adb shell "am start -n dev.yglasses/.MainActivity --ei ep_silence_ms 700 --ei ep_speech_db 9"
+adb shell "am start -n dev.yglasses/.MainActivity --ez ep_reset true"
+# Pregunta sin historial (los extras de medida se aplican antes que ask):
+adb shell "am start -n dev.yglasses/.MainActivity --ez reset true --es ask '¿Qué estoy viendo?'"
+```
+
+### Extras de depuración (solo la build debug)
+
+En la release se ignoran con un aviso en `YG.Measure` y su código no está en la APK (R8 lo quita).
+
+| Extra | Qué hace |
+|---|---|
+| `dump_audio=true\|false` | Guarda el audio de la última pregunta (también si se cancela) en `ultima-pregunta.wav`. Se guarda. |
+| `dump_frame=true\|false` | Guarda la última foto enviada en `ultima-foto.jpg`. Se guarda. |
+| `ask_audio=<WAV>` | Pregunta con un WAV como si fuera el micro: 300 ms de silencio, el audio a ritmo real en trozos de 100 ms y silencio hasta que el detector cierra. Ruta absoluta o relativa a `/sdcard/Android/data/dev.yglasses/files/`. |
+
+```bash
+adb shell "am start -n dev.yglasses/.MainActivity --ez dump_audio true --ez dump_frame true"
+# … haz una pregunta …
+adb pull /sdcard/Android/data/dev.yglasses/files/debug/ultima-pregunta.wav
+adb pull /sdcard/Android/data/dev.yglasses/files/debug/ultima-foto.jpg
+
+# Banco de voz reproducible (cualquier WAV PCM 16 bit; se pasa a mono 16 kHz):
+say -v Flo "¿Qué estoy viendo?" -o pregunta.aiff && afconvert -f WAVE -d LEI16@16000 -c 1 pregunta.aiff pregunta.wav
+adb push pregunta.wav /sdcard/Android/data/dev.yglasses/files/
+adb shell "am start -n dev.yglasses/.MainActivity --es ask_audio pregunta.wav"
+```
+
+El WAV volcado se puede pasar por `server/tools/bench_stt.py` o volver a inyectar con `ask_audio`.
+
+### Cámara solo al preguntar (C17)
+
+Con `camera_mode=on_demand` la cámara se abre al empezar cada pregunta (tap o `ask`) y se cierra en
+cuanto se ha enviado. Con voz se abre mientras el usuario habla, así que no añade espera; con `ask`
+sí. Medido en el emulador (`glass_ee2`, servidor mock; 10 preguntas con la cámara siempre abierta, 14
+por texto y 3 por voz bajo demanda), desde el `ask` hasta el envío:
+
+| Modo | Foto (`foto_espera_ms` + `foto_ms`) | `t_ms` hasta el envío |
+|---|---|---|
+| `always` | 9–16 ms | 9–17 ms |
+| `on_demand`, por texto | 119–128 ms (apertura ~10 ms + primer frame ~115 ms) | 122–135 ms (mediana ~129) |
+| `on_demand`, por voz | 11–14 ms | — (la cámara se abre durante la escucha) |
+
+En la Glass la apertura será más lenta (se estima 0,3–0,5 s) y los primeros frames pueden salir
+oscuros mientras converge la autoexposición: mira `luma` en `YG.CameraFrameSource`. El consumo de
+cada modo se compara con `tools/glass-bench-battery.sh` sobre la misma APK. El escáner de códigos
+también funciona en este modo: abre la cámara al pedir fotos y la cierra 2 s después de la última.
+
+### Orientación de la foto (C5)
+
+La foto se gira `(sensor − rotación de la pantalla + 360) % 360` (cámara trasera; la delantera, en
+espejo). En la Glass (horizontal natural) y en el emulador da lo mismo que antes; en un teléfono
+con la actividad fija en horizontal, la foto ya sale derecha. Si el acelerómetro dice que el
+dispositivo está girado 180° respecto a la pantalla (teléfono "al revés"), también se corrige. La
+primera línea de `YG.CameraFrameSource` al abrir dice qué ha calculado. Para comprobarlo en un
+dispositivo nuevo: `dump_frame=true` y `adb pull` de la foto.
+
+### `hello` con el tamaño del HUD (C14)
+
+Al conectar, la app envía `hello` con `client` (`glass-ee2/<versión>` en las gafas,
+`android/<versión> (<modelo>)` en otro dispositivo) y las líneas y caracteres por línea que caben en
+la respuesta con la letra de `dimens.xml` (anchura media de un texto en español más un 8 % de
+margen para las letras anchas). En el emulador: `3 líneas × 39 caracteres (586 px de ancho, letra de
+31.5 px)`. El servidor contesta con otro `ready`; la línea `conectado … hud=3x39` confirma que lo ha
+aplicado. Si se cambia la letra para T14, el servidor corta solo a la nueva medida.

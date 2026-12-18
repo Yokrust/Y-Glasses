@@ -76,6 +76,19 @@ class InventoryClientTest {
     }
 
     @Test
+    fun `registra metodo, codigo, ms y bytes de cada peticion`() = runTest {
+        val lines = mutableListOf<String>()
+        respond(200, item)
+        respond(409, """{"detail":"Stock insuficiente","stock":0}""")
+        val c = InventoryClient({ wsUrl() }, log = { lines += it })
+        c.lookup("2020000000020")
+        c.adjust("2020000000020", -1)
+        assertEquals(2, lines.size)
+        assertTrue(lines[0], Regex("""GET /api/inventory/2020000000020 → 200 en \d+ ms \(${item.toByteArray().size} B\)""").matches(lines[0]))
+        assertTrue(lines[1], Regex("""POST /api/inventory/2020000000020/adjust → 409 en \d+ ms \(\d+ B\)""").matches(lines[1]))
+    }
+
+    @Test
     fun `404 es no esta en el inventario`() = runTest {
         respond(404, """{"detail":"No está en el inventario"}""")
         assertEquals(InventoryResult.NotFound, client().lookup("2000000000000"))

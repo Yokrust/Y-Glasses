@@ -2,6 +2,7 @@ package dev.yglasses.app.teleprompter
 
 import android.content.Context
 import android.util.Log
+import dev.yglasses.app.measure.YgLog
 import dev.yglasses.app.gesture.HudAction
 import dev.yglasses.capture.MicAudioSource
 import dev.yglasses.client.HttpScriptSource
@@ -77,14 +78,14 @@ class TeleprompterMode(
     }
 
     companion object {
-        private const val TAG = "Teleprompter"
+        private const val TAG = YgLog.TELEPROMPTER
 
         /** Dependencias reales: guiones por HTTP, WebSocket propio y el micro de :capture. */
         fun real(context: Context, scope: CoroutineScope) = TeleprompterMode(scope) { url ->
             TeleprompterController(
                 scope = scope,
                 scripts = HttpScriptSource(url),
-                link = OkHttpGlassLink(),
+                link = OkHttpGlassLink(log = { Log.i(YgLog.LINK, "teleprompter: $it") }),
                 audio = MicAudioSource(context.applicationContext),
                 serverUrl = url,
                 log = { Log.d(TAG, it) },

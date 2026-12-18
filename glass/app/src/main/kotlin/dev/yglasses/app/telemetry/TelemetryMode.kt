@@ -1,6 +1,7 @@
 package dev.yglasses.app.telemetry
 
 import android.util.Log
+import dev.yglasses.app.measure.YgLog
 import android.view.KeyEvent
 import dev.yglasses.app.gesture.GlassGestureDetector
 import dev.yglasses.app.gesture.HudAction
@@ -145,7 +146,7 @@ class TelemetryMode(
     }
 
     companion object {
-        private const val TAG = "Telemetry"
+        private const val TAG = YgLog.TELEMETRY
         private const val MAX_SPOKEN = 200
 
         /** Lectura en voz alta a ~14 caracteres/s más 1 s, entre 3 y 10 s. */

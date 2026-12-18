@@ -26,8 +26,12 @@ sealed interface ScanState {
      */
     data class Scanning(val elapsedMs: Long, val frames: Int, val cameraOk: Boolean) : ScanState
 
-    /** Código encontrado; el escaneo está parado hasta [ScanSession.start] o [ScanSession.stop]. */
-    data class Found(val decoded: Decoded) : ScanState
+    /**
+     * Código encontrado; el escaneo está parado hasta [ScanSession.start] o [ScanSession.stop].
+     * @property elapsedMs desde que empezó el escaneo hasta la lectura (lo que nota el usuario).
+     * @property frames fotos analizadas, incluida la del código.
+     */
+    data class Found(val decoded: Decoded, val elapsedMs: Long = 0, val frames: Int = 0) : ScanState
 
     /** Se acabó el tiempo sin encontrar nada. Quien observa decide qué hacer (aviso y [ScanSession.stop]). */
     data object TimedOut : ScanState
@@ -117,7 +121,7 @@ class ScanSession(
             if (found != null && !repeated) {
                 val r = found.result
                 if (!r.format.is1D || (pending?.text == r.text && pending.format == r.format)) {
-                    _state.value = ScanState.Found(found)
+                    _state.value = ScanState.Found(found, clock() - start, frames)
                     return
                 }
                 pending = r

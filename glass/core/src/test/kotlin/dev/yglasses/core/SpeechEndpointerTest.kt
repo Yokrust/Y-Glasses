@@ -73,6 +73,59 @@ class SpeechEndpointerTest {
     }
 
     @Test
+    fun `resumen de una pregunta que termina por silencio`() {
+        val e = SpeechEndpointer(RATE)
+        val chunks = List(5) { noise() } + List(10) { speech() } + List(20) { noise() }
+        run(e, chunks)
+        val s = e.summary()
+        assertEquals(SpeechEndpointer.EndReason.SILENCE, s.reason)
+        assertEquals(2_500, s.elapsedMs) // 25 trozos de 100 ms
+        assertEquals(500, s.speechStartMs) // la voz empieza tras 5 trozos de ruido
+        assertEquals(1_000, s.silenceMs)
+        assertEquals(SpeechEndpointer.levelDb(speech()), s.peakDb, 0.01)
+        assertTrue(s.noiseDb < -50, "ruido ${s.noiseDb}")
+        assertTrue(s.toString().startsWith("fin=silencio ms=2500 ruido_db=-"), s.toString())
+        assertTrue("voz_desde_ms=500 silencio_ms=1000" in s.toString(), s.toString())
+    }
+
+    @Test
+    fun `resumen sin voz y sin decidir`() {
+        val e = SpeechEndpointer(RATE)
+        run(e, List(80) { noise() })
+        assertEquals(SpeechEndpointer.EndReason.NO_SPEECH, e.summary().reason)
+        assertEquals(null, e.summary().speechStartMs)
+        assertTrue("voz_desde_ms=-" in e.summary().toString())
+
+        val tap = SpeechEndpointer(RATE)
+        run(tap, List(3) { noise() } + List(4) { speech() })
+        assertEquals(null, tap.summary().reason) // la escucha la terminará un tap
+        assertTrue(tap.summary().toString().startsWith("fin=tap ms=700 "))
+    }
+
+    @Test
+    fun `resumen por duracion maxima`() {
+        val e = SpeechEndpointer(RATE, SpeechEndpointer.Config(maxMs = 2_000))
+        run(e, talking(40))
+        assertEquals(SpeechEndpointer.EndReason.MAX_DURATION, e.summary().reason)
+        assertEquals(2_000, e.summary().elapsedMs)
+    }
+
+    @Test
+    fun `la configuracion cambia los umbrales`() {
+        // Con 500 ms de silencio basta la mitad de silencio para terminar.
+        val e = SpeechEndpointer(RATE, SpeechEndpointer.Config(silenceMs = 500))
+        val chunks = List(5) { noise() } + List(10) { speech() } + List(20) { noise() }
+        assertEquals(SpeechEndpointer.Decision.END to 15 + 4, run(e, chunks))
+        // Margen de voz enorme: la "voz" no llega y se rinde.
+        val sordo = SpeechEndpointer(RATE, SpeechEndpointer.Config(speechMarginDb = 80.0, noSpeechTimeoutMs = 2_000))
+        assertEquals(SpeechEndpointer.Decision.NO_SPEECH, run(sordo, List(5) { noise() } + List(30) { speech() }).first)
+        assertEquals(
+            "voz+12 silencio+6 min_voz_ms=150 silencio_ms=1000 sin_voz_ms=6000 max_ms=15000 suelo_db=-45",
+            SpeechEndpointer.Config().toString(),
+        )
+    }
+
+    @Test
     fun `sin voz en 6 s se rinde`() {
         val (decision, at) = run(SpeechEndpointer(RATE), List(80) { noise() })
         assertEquals(SpeechEndpointer.Decision.NO_SPEECH, decision)

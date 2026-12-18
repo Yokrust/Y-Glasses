@@ -63,7 +63,9 @@ import java.util.logging.Logger
  * @param eventBufferCapacity eventos que [events] guarda si un colector va lento. Solo se pierden
  *   (los más antiguos) si se acumulan más que esto sin consumir.
  * @param log destino de los mensajes de diagnóstico (por defecto, `java.util.logging`, que en
- *   Android acaba en logcat).
+ *   Android acaba en logcat). La app pasa uno que escribe en logcat con el tag `YG.Link`. Registra
+ *   cada conexión conseguida (`Conectado a <url sin token> en N ms (intento k)`, medido desde que
+ *   se abre el socket hasta el `ready`) y cada conexión perdida.
  */
 class OkHttpGlassLink(
     private val httpClient: OkHttpClient = defaultHttpClient(),
@@ -100,6 +102,8 @@ class OkHttpGlassLink(
     private var socket: WebSocket? = null
     private var attempt = 0
     private var retryJob: Job? = null
+    /** Cuándo se abrió el socket vigente (ms, reloj monótono), para medir lo que tarda el `ready`. */
+    private var openedAtNanos = 0L
 
     // ---- API pública -----------------------------------------------------------------------
 
@@ -175,6 +179,7 @@ class OkHttpGlassLink(
 
     private fun openLocked(request: Request) {
         val gen = ++generation
+        openedAtNanos = System.nanoTime()
         _connection.value = ConnectionState.Connecting
         socket = httpClient.newWebSocket(request, Listener(gen))
     }
@@ -182,6 +187,11 @@ class OkHttpGlassLink(
     private fun onReady(gen: Long, ready: ServerEvent.Ready) {
         synchronized(lock) {
             if (gen != generation) return
+            if (_connection.value !is ConnectionState.Connected) {
+                // Solo el primer ready del socket: el servidor contesta a `hello` con otro.
+                val ms = (System.nanoTime() - openedAtNanos) / 1_000_000
+                log("Conectado a ${url?.let(::withoutQuery)} en $ms ms (intento ${attempt + 1})")
+            }
             attempt = 0
             _connection.value = ConnectionState.Connected(ready)
         }
@@ -271,6 +281,9 @@ class OkHttpGlassLink(
             .build()
 
         private fun defaultLog(message: String) = logger.log(Level.INFO, message)
+
+        /** La URL sin `?token=…` ni otros parámetros, para no dejar el token en el log. */
+        internal fun withoutQuery(url: String): String = url.substringBefore('?')
 
         private fun closeReason(code: Int, reason: String): String =
             if (reason.isBlank()) "cerrado ($code)" else "cerrado ($code: $reason)"

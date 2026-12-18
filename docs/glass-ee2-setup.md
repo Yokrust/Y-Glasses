@@ -323,7 +323,7 @@ Resultado del 17-dic-2026:
 | Qué se comprueba | Resultado |
 |---|---|
 | Clases `@Serializable` del protocolo | Las 9 están (`BareWire`, `HudWire`, `HelloWire`, `ListenStartWire`, `AskWire`, `ReadyWire`, `TextWire`, `AnswerWire`, `ErrorWire`) con su `$$serializer` completo y su `Companion.serializer()`, sin ofuscar |
-| `dev.yglasses.client.OkHttpGlassLink` | Conserva su nombre, así que el tag de logcat sigue siendo `OkHttpGlassLink` |
+| `dev.yglasses.client.OkHttpGlassLink` | Conserva su nombre, así que el tag de logcat sigue siendo `OkHttpGlassLink` (desde la instrumentación para medir en hardware la app le pasa un `log` con el tag `YG.Link`; la regla queda por si algún uso nuevo no lo pasa) |
 | Camera2 | Están las subclases de `CameraDevice$StateCallback` y `CameraCaptureSession$StateCallback`, y las llamadas a `openCamera`, `createCaptureSession`, `setRepeatingRequest` e `ImageReader.setOnImageAvailableListener` |
 | AudioRecord | `startRecording` sigue en el código de `MicAudioSource.record()`. R8 fusionó la clase `MicAudioSource` con otra, cosa normal en él |
 | Manifiesto | `networkSecurityConfig` enlazado, alias `HomeLauncher` con `enabled="false"`, `TouchEnabledApplication` y categoría `DIRECTORY` presentes |

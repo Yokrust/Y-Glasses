@@ -63,7 +63,7 @@ llegado: lo que solo se puede comprobar con ellas está en la [tabla del final](
   (latencia extremo a extremo).
 
 **App de las gafas** ([`glass/`](glass/README.md)): Kotlin, módulos `:core`, `:client`,
-`:capture`, `:scanner` y `:app`; 223 tests JVM.
+`:capture`, `:scanner` y `:app`; 259 tests JVM.
 
 - HUD con tarjetas, gestos del touchpad (teclado en el emulador), TTS y configuración del servidor.
 - Asistente real: `AssistantController` + WebSocket OkHttp con reconexión + Camera2 + AudioRecord.
@@ -151,7 +151,7 @@ Son los mismos comandos que ejecuta la integración continua (desde la raíz del
 ```
 
 ```bash
-(cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease)   # 223 tests JVM + APK
+(cd glass && source tools/env.sh && ./gradlew test :app:assembleDebug :app:assembleRelease)   # 259 tests JVM + APK
 ```
 
 `RealServerIT` (`:client`) se salta salvo que se defina `YGLASS_IT_URL` con un servidor arrancado;

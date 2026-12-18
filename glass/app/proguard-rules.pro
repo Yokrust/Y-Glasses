@@ -49,9 +49,11 @@
 -dontwarn okhttp3.internal.platform.**
 
 # ---- Nombres que se ven en el log ----------------------------------------------------------------
-# OkHttpGlassLink registra con java.util.logging: Logger.getLogger(OkHttpGlassLink::class.java.name).
-# En Android el tag de logcat sale del nombre del logger; si R8 renombrase la clase, el tag pasaría a
-# ser algo como "a.b" y los scripts de logcat (tools/glass-install.sh) no lo encontrarían.
+# La app pasa a OkHttpGlassLink un `log` que escribe con el tag YG.Link (todos los tags son YG.*).
+# Por defecto, sin ese parámetro, registra con java.util.logging:
+# Logger.getLogger(OkHttpGlassLink::class.java.name), y en Android el tag sale del nombre del logger;
+# si R8 renombrase la clase, ese tag pasaría a ser algo como "a.b". Se conserva por si algún uso nuevo
+# se olvida de pasar `log`.
 -keepnames class dev.yglasses.client.OkHttpGlassLink
 
 # ---- Clases que Android instancia por reflexión --------------------------------------------------
